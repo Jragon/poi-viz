@@ -47,9 +47,9 @@ function hinge(base: V, target: V, first: number, second: number, pole: V) {
 
 const FLOOR_STANCE = 0.27;
 /** World height of the shoulder sockets. The graph's lanes are measured from the origin. */
-const SHOULDER_HEIGHT = 0.24;
+export const SHOULDER_HEIGHT = 0.24;
 /** Arm reach in world units, which sets the avatar's scale. */
-const ARM_REACH = 0.99;
+export const ARM_REACH = 0.99;
 
 const mix = (a: V, b: V, t: number) => a.clone().lerp(b, t);
 

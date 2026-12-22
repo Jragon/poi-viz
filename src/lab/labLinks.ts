@@ -10,6 +10,7 @@ import { TIMING_ORBIT_LAB_LINK } from "@/lab/experiments/timing-orbit/routeMeta"
 
 export const labLinks = [
   { label: "Poi Performer", to: "/lab/poi-performer" },
+  { label: "Poi Reach", to: "/lab/poi-reach" },
   TIMING_ORBIT_LAB_LINK,
   PENDULUM_LAB_LINK,
   GRAVITY_LAB_LINK,

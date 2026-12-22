@@ -3,7 +3,8 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import FrameStableSelect from "@/components/FrameStableSelect.vue";
 import { usePatternRegistry } from "@/patterns/usePatternRegistry";
 import { compileMotion, patterns } from "./patterns";
-import { createStage, views, type View } from "./stage";
+import type { View } from "./scene";
+import { createStage, views } from "./stage";
 import { choreograph, sides } from "./staging";
 
 const canvas = ref<HTMLCanvasElement>();

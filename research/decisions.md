@@ -725,3 +725,22 @@ named the wrong leading hand for linked and half-open.
 
 This replaces the arm separation, the 20 cm rise and the leader names in the entry above. Validation
 bounds hand, elbow and poi jerk for every menu pattern, and derives the leader from the body turns.
+
+## 2026-12-22: Try Body Opening By Hand Before Building It Into Playback
+
+Saved authored patterns and stall graphs use hand circles that the performer cannot reach facing
+forward. How the body should open for them was a guess.
+
+- Options were to build body turning straight into pattern playback, to copy one reference flower, or to
+  first build a hand-posing view. Building first would tune several patterns against an untested body
+  model. One reference would not show the poses that fail, such as both hands straight back.
+- Add the separate Poi Reach lab. It has wall, horizontal, right wheel and left wheel circles, draggable
+  hands, and a chest that opens to wherever both arms are easiest.
+- Planes are named from the performer facing forward, never from the camera. Wall A is in front, horizontal
+  A is above, and wheel A is the right of the body, matching the engine's plane normals.
+- Joint limits are estimates with a mobility control. They stay in the lab until tried by hand.
+- The avatar scene moves to a module both labs share. Mel playback, the engine and saved data are
+  unchanged.
+
+Validation covers plane sides, left and right symmetry, chest direction, and both hands back being refused
+at normal mobility.

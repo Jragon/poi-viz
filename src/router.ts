@@ -117,6 +117,11 @@ export const router = createRouter({
       component: () => import("@/lab/experiments/poi-performer/PoiPerformerPage.vue")
     },
     {
+      path: "/lab/poi-reach",
+      name: "poi-reach",
+      component: () => import("@/lab/experiments/poi-reach/PoiReachPage.vue")
+    },
+    {
       ...VRM_RIG_ROUTE,
       component: loadVrmRigLabPage
     }
