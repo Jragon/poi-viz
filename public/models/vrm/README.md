@@ -16,6 +16,27 @@ The checked-in file is the user-supplied binary with SHA-256
 bone required by the standing adapter. The loader uses `three-vrm`'s normalized humanoid contract, so
 the VRM 0.x asset does not introduce model-specific raw bone names into the solver.
 
+## Performer lab: NeutralPerformer
+
+`NeutralPerformer.vrm` is the plain mannequin at `/lab/poi-performer`. It is adapted from
+`Male_Adult_16` in the Microsoft Rocketbox avatar library.
+
+- Source: https://github.com/microsoft/Microsoft-Rocketbox
+  (`Assets/Avatars/Adults/Male_Adult_16/Export/Male_Adult_16.fbx`)
+- Source SHA-256: `9c03f1142ddbca6592336f7823f39436635e996fccc3c2a0a9dc32535d6b706d`
+- Copyright (c) 2020 Microsoft, MIT licence. The notice is in `NeutralPerformer.LICENSE.md` and must
+  ship with the file.
+
+`experiments/convert_rocketbox_avatar.ts` regenerates it:
+
+```bash
+node --import tsx experiments/convert_rocketbox_avatar.ts Male_Adult_16.fbx public/models/vrm/NeutralPerformer.vrm
+```
+
+The conversion raises the arms to a T-pose, aligns the humanoid hierarchy, removes the textures,
+facial rig and wristwatch, and paints flat colour regions. It writes VRM 0.x because the VRM 1.0
+metadata contract does not accept an MIT licence URL.
+
 ## Regression fixture
 
 `VRM1_Constraint_Twist_Sample.vrm` is copied from the official VRM
