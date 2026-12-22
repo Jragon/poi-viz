@@ -1,6 +1,5 @@
 import { embedPlanePoint } from "@/engine/planeProjection";
 import type { PlaneId, PlaneSide, Vec3 } from "@/engine/types";
-import { getPlaneSideOffset } from "@/engine/planeSide";
 import { sideSign, sides, smoothstep, type ArmHold, type Side } from "../poi-performer/staging";
 
 /**
@@ -10,14 +9,19 @@ import { sideSign, sides, smoothstep, type ArmHold, type Side } from "../poi-per
  * joint limits are round-number estimates for a flexible adult, meant to be argued with.
  */
 
+/** The plane the hand moves on. The wheel has one for each hand, level with its shoulder. */
 export interface Spot {
   readonly plane: PlaneId;
-  /**
-   * Wall: A in front of the body, B behind it. Floor: A above the plane, B below it. Wheel: each hand
-   * has its own plane at its shoulder, A to the right of that plane and B to the left.
-   */
-  readonly side: PlaneSide;
   /** Degrees round the circle. Wall and floor start at the right, wheel starts at the front. */
+  readonly angle: number;
+}
+/**
+ * The poi beside the hand's plane. Wheel: A is to the right of the arm and B to the left, so A is outside
+ * the right arm and inside the left. Wall: A in front of the arm, B behind. Floor: A above, B below.
+ */
+export interface Poi {
+  readonly side: PlaneSide;
+  /** Degrees from pointing straight out along the arm. 180 folds it back towards the shoulder. */
   readonly angle: number;
 }
 export type Hands = Readonly<Record<Side, Spot>>;
@@ -39,9 +43,14 @@ export const ARM = 1.128;
 const SHOULDER_HEIGHT = 0.15;
 /** Shoulder joint, out from the centre of the chest. */
 export const SHOULDER_WIDTH = 0.37;
-/** Each hand's wheel plane, out from the centre. Its inner side still clears the hip. */
-const WHEEL_PLANE = 0.52;
-const offsets: Record<PlaneId, number> = { wall: 0.4, wheel: 0.1, floor: 0.1 };
+/** How far the wall plane is in front of the chest. */
+const WALL_PLANE = 0.4;
+/** Each hand's wheel plane, out from the centre. Just outside the shoulder joint. */
+const WHEEL_PLANE = 0.45;
+/** Hand to the middle of the poi, about 45 cm. */
+const TETHER = 0.8;
+/** How far the poi swings to its side of the hand's plane, so that it passes the arm. */
+export const POI_OFFSET = 0.2;
 /** Roughly nipple height, just under the shoulders. */
 const CHEST_HEIGHT = SHOULDER_HEIGHT - 0.12;
 
@@ -51,18 +60,55 @@ const rad = Math.PI / 180;
 const shoulderRise = (up: number) => 0.1 * smoothstep(up, 0.3, 1);
 const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
 
-export function handPoint({ plane, side, angle }: Spot, hand: Side, size: number): Vec3 {
+export function handPoint({ plane, angle }: Spot, hand: Side, size: number): Vec3 {
   const r = size * ARM;
   const { x, y, z } = embedPlanePoint(plane, {
     x: r * Math.cos(angle * rad),
     y: r * Math.sin(angle * rad)
   });
-  const offset = getPlaneSideOffset(side) * offsets[plane];
   return {
-    x: x + (plane === "wheel" ? sideSign(hand) * WHEEL_PLANE + offset : 0),
-    y: y + (plane === "floor" ? CHEST_HEIGHT + offset : SHOULDER_HEIGHT),
-    z: z + (plane === "wall" ? offset : 0)
+    x: x + (plane === "wheel" ? sideSign(hand) * WHEEL_PLANE : 0),
+    y: y + (plane === "floor" ? CHEST_HEIGHT : SHOULDER_HEIGHT),
+    z: z + (plane === "wall" ? WALL_PLANE : 0)
   };
+}
+
+/** The shoulder joint, turned with the chest. */
+export function shoulderAt(side: Side, turn: number): Vec3 {
+  const across = sideSign(side) * SHOULDER_WIDTH;
+  return {
+    x: across * Math.cos(turn * rad),
+    y: SHOULDER_HEIGHT,
+    z: -across * Math.sin(turn * rad)
+  };
+}
+
+const NORMAL = { wall: "z", floor: "y", wheel: "x" } as const;
+
+/**
+ * Hand to poi. `angle` is measured round the plane like a hand's. `side` is 1 for A and -1 for B, or
+ * between them while the poi changes sides.
+ *
+ * The poi keeps to its own plane beside the hand's. The arm slants off the hand's plane when the
+ * shoulder is not on it, so a poi folding back past the arm on that side leans out round it.
+ */
+export function tether(
+  plane: PlaneId,
+  angle: number,
+  side: number,
+  hand: Vec3,
+  shoulder: Vec3
+): Vec3 {
+  const normal = NORMAL[plane];
+  const out = embedPlanePoint(plane, { x: Math.cos(angle * rad), y: Math.sin(angle * rad) });
+  const arm = { x: shoulder.x - hand.x, y: shoulder.y - hand.y, z: shoulder.z - hand.z };
+  const length = Math.hypot(arm.x, arm.y, arm.z);
+  const folded = Math.max(0, (out.x * arm.x + out.y * arm.y + out.z * arm.z) / length);
+  const slant = Math.max(0, (Math.sign(side) * arm[normal]) / length);
+  const offset = side * (POI_OFFSET + slant * TETHER * folded ** 2);
+  const r = Math.sqrt(TETHER ** 2 - offset ** 2);
+  const { x, y, z } = { x: out.x * r, y: out.y * r, z: out.z * r };
+  return { x, y, z, [normal]: offset };
 }
 
 /** A point as the turned chest sees it. Positive turn faces the performer's right. */
@@ -81,12 +127,11 @@ function radiusAt(spot: Spot, side: Side, turn: number, { size, straight }: Body
   const centre = handPoint(spot, side, 0);
   const edge = handPoint(spot, side, 1 / ARM);
   const way = { x: edge.x - centre.x, y: edge.y - centre.y, z: edge.z - centre.z };
-  // The shoulder joint, turned with the chest.
-  const across = sideSign(side) * SHOULDER_WIDTH;
+  const shoulder = shoulderAt(side, turn);
   const from = {
-    x: centre.x - across * Math.cos(turn * rad),
-    y: centre.y - SHOULDER_HEIGHT - shoulderRise(way.y),
-    z: centre.z + across * Math.sin(turn * rad)
+    x: centre.x - shoulder.x,
+    y: centre.y - shoulder.y - shoulderRise(way.y),
+    z: centre.z - shoulder.z
   };
   const along = from.x * way.x + from.y * way.y + from.z * way.z;
   const gap = from.x ** 2 + from.y ** 2 + from.z ** 2 - arm ** 2;
@@ -105,7 +150,7 @@ const handsAt = (hands: Hands, turn: number, body: Body) => ({
   right: handAt(hands.right, "right", turn, body)
 });
 
-export type Problem = "behind" | "across" | "front" | "back" | "twist";
+export type Problem = "behind" | "across" | "front" | "twist";
 export interface Strain {
   /** 0 or less is easy, 1 is the limit. */
   readonly amount: number;
@@ -152,18 +197,17 @@ export function armStrain(point: Vec3, side: Side, turn: number, mobility: numbe
 }
 
 /**
- * A wall hand stays on its own side of the body: A crosses the chest, B crosses the back. An arm out
- * to its own side may open past the chest, since the body is not in the way.
+ * The wall plane is in front of the body, so an arm that crosses over passes in front of the chest. An
+ * arm out to its own side may open past the chest, since the body is not in the way.
  */
 function wallStrain(spot: Spot, point: Vec3, side: Side, turn: number): Strain | null {
   if (spot.plane !== "wall") return null;
   const local = toChest(point, turn);
   const out = sideSign(side) * local.x - SHOULDER_WIDTH;
-  const clear = getPlaneSideOffset(spot.side) * local.z;
   const crossing = smoothstep(-out, -0.4, 0);
   return {
-    problem: spot.side === "a" ? "front" : "back",
-    amount: crossing * past(clear, 0.3, 0.1)
+    problem: "front",
+    amount: crossing * past(local.z, 0.3, 0.1)
   };
 }
 
@@ -253,12 +297,4 @@ export type Ease = "easy" | "stretch" | "no";
 export const ease = ({ amount }: Strain): Ease =>
   amount < 0.4 ? "easy" : amount < 1 ? "stretch" : "no";
 
-/** Every circle a hand could be on: its current side of the wall and floor, and both sides of its wheel. */
-export function circlesFor({ wall, floor }: Record<PlaneId, PlaneSide>): Omit<Spot, "angle">[] {
-  return [
-    { plane: "wall", side: wall },
-    { plane: "floor", side: floor },
-    { plane: "wheel", side: "a" },
-    { plane: "wheel", side: "b" }
-  ];
-}
+export const PLANES: readonly PlaneId[] = ["wall", "floor", "wheel"];

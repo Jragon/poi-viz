@@ -1,7 +1,7 @@
 # Poi Reach Lab
 
 `/lab/poi-reach` is an experiment for finding out where a performer's hands can go, and how the body
-opens to let them. It moves hands only. It plays no patterns and changes nothing in the
+opens to let them. It poses hands and spins simple flowers. It plays no patterns and changes nothing in the
 [Poi Performer lab](POI_PERFORMER_LAB.md), which shares its avatar, scene and limb solve.
 
 ## Planes
@@ -9,14 +9,16 @@ opens to let them. It moves hands only. It plays no patterns and changes nothing
 Planes belong to a performer who faces forward, towards the audience. The camera and the turn of the
 body never change them.
 
-| Circle     | Where                         | A              | B             |
-| ---------- | ----------------------------- | -------------- | ------------- |
-| Wall       | Upright, facing the audience  | in front       | behind        |
-| Horizontal | Just under the shoulders      | above          | below         |
-| Wheel      | Upright, beside each shoulder | right of plane | left of plane |
+Each hand moves on one plane. A and B say which side of that plane its poi is on, and so which side of the
+arm the poi passes.
 
-Each hand has its own wheel plane, so there are four wheel circles: left hand A and B, and right hand A
-and B. For the right hand A is the outside of the arm. For the left hand B is.
+| Plane      | Where the hand moves                  | Poi on A                | Poi on B               |
+| ---------- | ------------------------------------- | ----------------------- | ---------------------- |
+| Wall       | In front of the chest, facing forward | in front of the arm     | behind the arm         |
+| Horizontal | Just under the shoulders              | above the arm           | below the arm          |
+| Wheel      | Level with that hand's own shoulder   | to the right of the arm | to the left of the arm |
+
+On the wheel, A is outside the right arm and inside the left arm. B is the other way round.
 
 Circle sizes are in arm lengths, measured from the shoulder joint to the grip.
 
@@ -27,9 +29,8 @@ A and B follow the engine's plane normals.
 `reach.ts` scores one arm by how far it points behind or across the chest. A bent
 elbow may wrap further. An arm that is already behind the body can hardly cross it.
 
-A hand on the wall stays on its own side of the body. On A the arm crosses the chest, and on B it crosses the
-back. Opening by itself, the chest never sends a crossing arm round the wrong side. An arm out to its own side
-may still open past the chest.
+The wall plane is in front of the body, so an arm that crosses over passes in front of the chest. Opening by
+itself, the chest never sends it round the back. An arm out to its own side may still open past the chest.
 
 Below 0.4 of the limit is comfortable, below 1 is a stretch, and beyond that is out of reach.
 
@@ -54,8 +55,17 @@ a little.
 
 Circle colours show how each spot would feel for the selected hand with the other hand where it is.
 
+## Poi
+
+The poi keeps to its own plane beside the hand's, about 11 cm away. When the shoulder is off the hand's plane
+the arm slants, so a poi folding back past it leans out round the arm. With straight arms
+the middle of the poi stays at least 9 cm from the middle of the arm. Spin turns each poi a whole number of times per circle, which makes flowers and
+extensions.
+
 ## Known limits
 
 - The model does not move off its spot, lean, or lift its heels. Stepping only turns it.
-- Arms are not checked against the head, the torso or each other.
+- Arms and poi are not checked against the head, the torso or each other. On the wall, a poi behind the arm
+  can go through the chest.
+- A bent elbow hangs off the line to the shoulder, so a folding poi can still touch it.
 - With both hands straight back, no chest turn helps. The chest picks a side and can swing suddenly.

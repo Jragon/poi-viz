@@ -1,32 +1,35 @@
 import * as T from "three";
-import type { Vec3 } from "@/engine/types";
+import { getPlaneSideOffset } from "@/engine/planeSide";
+import type { PlaneId, Vec3 } from "@/engine/types";
 import { createPerformer } from "../poi-performer/performer";
-import { createScene, type View } from "../poi-performer/scene";
+import { createPoi, createScene, type View } from "../poi-performer/scene";
 import { sides, sideSign, smoothstep, type Side, type StagedArm } from "../poi-performer/staging";
 import {
-  circlesFor,
   ease,
   handAt,
   handPoint,
   judge,
   openChest,
+  PLANES,
   relaxedHold,
+  shoulderAt,
+  tether,
   toChest,
   type Body,
   type Ease,
   type Hands,
+  type Poi,
   type Spot,
   type Verdict
 } from "./reach";
 
 export interface ReachState {
   readonly hands: Hands;
+  readonly poi: Readonly<Record<Side, Poi>>;
   readonly active: Side;
   readonly body: Body;
   /** A fixed chest turn in degrees, or null to let the chest open by itself. */
   readonly turn: number | null;
-  /** The circles the active hand can move to. */
-  readonly circles: ReturnType<typeof circlesFor>;
 }
 
 const HAND = { left: 0x0084ad, right: 0xf04a27 } as const;
@@ -64,10 +67,9 @@ function createLabel(text: string) {
   return label;
 }
 /** Where each name sits on its circle, picked so that no two meet. */
-const labelAngle = ({ plane, side }: Omit<Spot, "angle">) =>
-  plane === "wall" ? 45 : plane === "floor" ? 320 : side === "a" ? 125 : 60;
-const labelText = ({ plane, side }: Omit<Spot, "angle">) =>
-  plane === "wheel" ? `Wheel ${side.toUpperCase()}` : plane === "wall" ? "Wall" : "Horizontal";
+const LABEL_ANGLE: Record<PlaneId, number> = { wall: 45, floor: 320, wheel: 125 };
+const LABEL_TEXT: Record<PlaneId, string> = { wall: "Wall", floor: "Horizontal", wheel: "Wheel" };
+const wrap = (degrees: number) => degrees - 360 * Math.round(degrees / 360);
 
 /** A closed curve that keeps one tube ring per sample, so each colour stays at its own spot. */
 class SampledLoop extends T.CatmullRomCurve3 {
@@ -88,6 +90,8 @@ export function createReachStage(
     orbit(): void;
     grab(side: Side): void;
     move(side: Side, spot: Spot): void;
+    /** The poi was turned to this angle from straight out along the arm. */
+    turnPoi(side: Side, angle: number): void;
   }
 ) {
   const {
@@ -106,7 +110,7 @@ export function createReachStage(
   function createHandle(side: Side) {
     const color = HAND[side];
     const mesh = new T.Mesh(
-      new T.SphereGeometry(0.06, 32, 24),
+      new T.SphereGeometry(0.048, 32, 24),
       new T.MeshStandardMaterial({
         color,
         emissive: color,
@@ -125,16 +129,19 @@ export function createReachStage(
   const handles = { left: createHandle("left"), right: createHandle("right") };
 
   const labels = Object.fromEntries(
-    ["Wall", "Horizontal", "Wheel A", "Wheel B"].map((text) => {
-      const label = createLabel(text);
+    PLANES.map((plane) => {
+      const label = createLabel(LABEL_TEXT[plane]);
       scene.add(label);
-      return [text, label];
+      return [plane, label];
     })
-  );
+  ) as Record<PlaneId, T.Sprite>;
+  const poi = { left: createPoi(scene, HAND.left), right: createPoi(scene, HAND.right) };
 
   let performer: ReturnType<typeof createPerformer> | undefined;
   let state: ReachState | undefined;
   let shown: Record<Side, Vec3> | undefined;
+  /** Each poi's angle round its plane and its side, 1 for A and -1 for B, easing towards the state. */
+  let swings: Record<Side, { angle: number; beside: number }> | undefined;
   let turn = 0;
   let last: number | undefined;
   let frame = 0;
@@ -147,15 +154,15 @@ export function createReachStage(
 
   /** Colours the active hand's circles by how each spot would feel with the other hand as it is. */
   function colourRings(next: ReachState) {
-    const { hands, active, body, circles } = next;
+    const { hands, active, body } = next;
     const other = active === "left" ? "right" : "left";
-    const key = JSON.stringify([active, hands[other], body, circles, next.turn]);
+    const key = JSON.stringify([active, hands[other], body, next.turn]);
     if (key === ringKey) return;
     ringKey = key;
     ringTurn = null;
-    colours = circles.map((circle) =>
+    colours = PLANES.map((plane) =>
       Array.from({ length: SAMPLES }, (_, i) => {
-        const spot = { ...circle, angle: (360 * i) / SAMPLES };
+        const spot = { plane, angle: (360 * i) / SAMPLES };
         // Judge every spot from the same start, so the colours do not depend on the last pose.
         return EASE[ease(solve({ ...next, hands: { ...hands, [active]: spot } }, 0))];
       })
@@ -166,7 +173,7 @@ export function createReachStage(
    * Draws where the hands can really go with the chest as it is now. A straight arm's circles move with
    * its shoulder. A relaxed arm's circles flatten where the arm runs out.
    */
-  function drawRings({ hands, active, body, circles }: ReachState) {
+  function drawRings({ hands, active, body }: ReachState) {
     if (ringTurn !== null && Math.abs(ringTurn - turn) < 0.1) return;
     ringTurn = turn;
     for (const child of [...rings.children] as T.Mesh[]) {
@@ -185,11 +192,11 @@ export function createReachStage(
         new T.MeshBasicMaterial({ color: HAND[other], transparent: true, opacity: 0.45 })
       )
     );
-    circles.forEach((circle, c) => {
-      const at = (angle: number) => toScene(handAt({ ...circle, angle }, active, turn, body));
-      const middle = toScene(handPoint({ ...circle, angle: 0 }, active, 0));
-      labels[labelText(circle)].position
-        .copy(at(labelAngle(circle)))
+    PLANES.forEach((plane, c) => {
+      const at = (angle: number) => toScene(handAt({ plane, angle }, active, turn, body));
+      const middle = toScene(handPoint({ plane, angle: 0 }, active, 0));
+      labels[plane].position
+        .copy(at(LABEL_ANGLE[plane]))
         .sub(middle)
         .multiplyScalar(1.09)
         .add(middle);
@@ -217,7 +224,7 @@ export function createReachStage(
     };
   }
 
-  function pose(points: Record<Side, Vec3>, { body }: ReachState) {
+  function pose(points: Record<Side, Vec3>, { body, hands }: ReachState) {
     const step = body.step
       ? turn - Math.max(-TWIST_BEFORE_STEP, Math.min(TWIST_BEFORE_STEP, turn))
       : 0;
@@ -234,7 +241,12 @@ export function createReachStage(
     feet.updateMatrixWorld(true);
     for (const side of sides) {
       // A straight arm carries its marker. Otherwise the marker shows where the hand should be.
-      if (body.straight) feet.localToWorld(handles[side].mesh.position.copy(grips[side]));
+      const grip = feet.localToWorld(grips[side].clone());
+      const { angle, beside } = swings![side];
+      const shoulder = shoulderAt(side, turn);
+      const cord = toScene(tether(hands[side].plane, angle, beside, points[side], shoulder));
+      poi[side].position(grip, cord.add(grip));
+      if (body.straight) handles[side].mesh.position.copy(grip);
       else handles[side].mesh.position.copy(toScene(points[side]));
       handles[side].halo.visible = side === state!.active;
     }
@@ -266,6 +278,22 @@ export function createReachStage(
         z: from.z + (to.z - from.z) * follow
       };
     }
+    // The poi trail by the same moment as the hands, so their timing together stays exact.
+    const swingGoal = (side: Side) => ({
+      angle: hands[side].angle + state!.poi[side].angle,
+      beside: getPlaneSideOffset(state!.poi[side].side)
+    });
+    swings ??= { left: swingGoal("left"), right: swingGoal("right") };
+    for (const side of sides) {
+      const from = swings[side];
+      const to = swingGoal(side);
+      const swing = wrap(to.angle - from.angle);
+      moving = Math.max(moving, Math.abs(swing) / 100, Math.abs(to.beside - from.beside));
+      swings[side] = {
+        angle: from.angle + swing * follow,
+        beside: from.beside + (to.beside - from.beside) * follow
+      };
+    }
     pose(shown, state);
     drawRings(state);
     render();
@@ -276,8 +304,8 @@ export function createReachStage(
     frame ||= requestAnimationFrame(tick);
   }
 
-  // Dragging a hand. This runs before the camera controls and stops them when a hand is caught.
-  let dragging: Side | null = null;
+  // Dragging a hand or a poi. This runs before the camera controls and stops them when a one is caught.
+  let dragging: { side: Side; poi: boolean } | null = null;
   function onScreen(point: Vec3) {
     const { x, y } = toScene(point).project(camera);
     return { x: ((x + 1) / 2) * canvas.clientWidth, y: ((1 - y) / 2) * canvas.clientHeight };
@@ -286,42 +314,61 @@ export function createReachStage(
     const box = canvas.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
+  function poiAt(side: Side, angle: number): Vec3 {
+    const hand = shown![side];
+    const { plane } = state!.hands[side];
+    const { x, y, z } = tether(plane, angle, swings![side].beside, hand, shoulderAt(side, turn));
+    return { x: hand.x + x, y: hand.y + y, z: hand.z + z };
+  }
+  function dragPoi(side: Side, at: { x: number; y: number }) {
+    let best = { cost: Infinity, angle: 0 };
+    for (let angle = 0; angle < 360; angle += 3) {
+      const { x, y } = onScreen(poiAt(side, angle));
+      const jump = Math.abs(wrap(angle - swings![side].angle)) / 90;
+      const cost = Math.hypot(x - at.x, y - at.y) + 15 * jump;
+      if (cost < best.cost) best = { cost, angle };
+    }
+    on.turnPoi(side, wrap(best.angle - state!.hands[side].angle));
+  }
   function down(event: PointerEvent) {
-    if (event.button !== 0 || !state || !shown) return;
+    if (event.button !== 0 || !state || !shown || !swings) return;
     const at = pointer(event);
     const [near] = sides
-      .map((side) => {
-        const { x, y } = onScreen(shown![side]);
-        return { side, gap: Math.hypot(x - at.x, y - at.y) };
+      .flatMap((side) => [
+        { side, poi: false, point: shown![side] },
+        { side, poi: true, point: poiAt(side, swings![side].angle) }
+      ])
+      .map(({ side, poi, point }) => {
+        const { x, y } = onScreen(point);
+        return { side, poi, gap: Math.hypot(x - at.x, y - at.y) };
       })
       .sort((a, b) => a.gap - b.gap || (a.side === state!.active ? -1 : 1));
     if (near.gap > PICK_RADIUS) return;
     event.stopImmediatePropagation();
     canvas.setPointerCapture(event.pointerId);
-    dragging = near.side;
+    dragging = near;
     on.grab(near.side);
   }
   function drag(event: PointerEvent) {
     if (!dragging || !state) return;
     event.stopImmediatePropagation();
     const at = pointer(event);
-    const here = handAt(state.hands[dragging], dragging, turn, state.body);
+    const { side } = dragging;
+    if (dragging.poi) return dragPoi(side, at);
+    const here = handAt(state.hands[side], side, turn, state.body);
     let best: { cost: number; spot: Spot } | undefined;
-    for (const circle of state.circles) {
+    for (const plane of PLANES) {
       for (let angle = 0; angle < 360; angle += 3) {
-        const spot = { ...circle, angle };
-        const point = handAt(spot, dragging, turn, state.body);
+        const spot = { plane, angle };
+        const point = handAt(spot, side, turn, state.body);
         const { x, y } = onScreen(point);
         // Circles overlap on screen. Prefer to carry on from where the hand already is.
         const jump = Math.hypot(point.x - here.x, point.y - here.y, point.z - here.z);
-        // A hand's two wheel circles run close together, so swapping circles takes a clear move.
-        const { plane, side } = state.hands[dragging];
-        const swap = circle.plane === plane && circle.side === side ? 0 : 12;
-        const cost = Math.hypot(x - at.x, y - at.y) + 45 * jump + swap;
+        const cost = Math.hypot(x - at.x, y - at.y) + 45 * jump;
         if (!best || cost < best.cost) best = { cost, spot };
       }
     }
-    if (best) on.move(dragging, best.spot);
+    if (best) on.move(side, best.spot);
   }
   function up(event: PointerEvent) {
     if (!dragging) return;
@@ -336,10 +383,10 @@ export function createReachStage(
   ] as const;
   for (const [name, listener] of listeners)
     canvas.addEventListener(name, listener, { capture: true });
-  /** Pulled back a little, so the largest circles fit. */
+  /** Pulled back a little, so a poi straight up still fits. */
   function setView(view: View) {
     aim(view);
-    camera.zoom = 0.84;
+    camera.zoom = 0.68;
     camera.updateProjectionMatrix();
     render();
   }

@@ -3,34 +3,44 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import type { PlaneId, PlaneSide } from "@/engine/types";
 import type { View } from "../poi-performer/scene";
 import { sides, type Side } from "../poi-performer/staging";
-import { circlesFor, ease, type Spot, type Verdict } from "./reach";
+import { ease, type Poi, type Spot, type Verdict } from "./reach";
 import { createReachStage } from "./reachStage";
 
 const views = ["Angle", "Front", "Side", "Rear", "Overhead"] as const satisfies readonly View[];
-const planes: readonly { id: PlaneId; label: string; sides: Record<PlaneSide, string> }[] = [
-  { id: "wall", label: "Wall", sides: { a: "in front", b: "behind" } },
-  { id: "floor", label: "Horizontal", sides: { a: "above", b: "below" } },
-  { id: "wheel", label: "Wheel", sides: { a: "right side", b: "left side" } }
+const planes: readonly { id: PlaneId; label: string }[] = [
+  { id: "wall", label: "Wall" },
+  { id: "floor", label: "Horizontal" },
+  { id: "wheel", label: "Wheel" }
 ];
-const spot = (plane: PlaneId, side: PlaneSide, angle: number): Spot => ({ plane, side, angle });
+/** What each poi side is called, seen from the arm. */
+function sideLabel(plane: PlaneId, hand: Side, side: PlaneSide) {
+  if (plane === "wall") return side === "a" ? "in front of arm" : "behind arm";
+  if (plane === "floor") return side === "a" ? "above arm" : "below arm";
+  return (side === "a") === (hand === "right") ? "outside arm" : "inside arm";
+}
+const spot = (plane: PlaneId, angle: number): Spot => ({ plane, angle });
 const presets: readonly { name: string; left: Spot; right: Spot }[] = [
-  { name: "Both forward", left: spot("wheel", "b", 0), right: spot("wheel", "a", 0) },
-  { name: "Open left", left: spot("wheel", "b", 180), right: spot("wheel", "a", 0) },
-  { name: "Open right", left: spot("wheel", "b", 0), right: spot("wheel", "a", 180) },
-  { name: "Both back", left: spot("wheel", "b", 180), right: spot("wheel", "a", 180) },
-  { name: "Arms out", left: spot("wall", "a", 180), right: spot("wall", "a", 0) },
-  { name: "Both to the right", left: spot("wall", "a", 0), right: spot("wall", "a", 0) },
-  { name: "Right crosses", left: spot("wheel", "b", 0), right: spot("wall", "a", 180) },
-  { name: "Both cross", left: spot("wall", "a", 0), right: spot("wall", "a", 180) }
+  { name: "Both forward", left: spot("wheel", 0), right: spot("wheel", 0) },
+  { name: "Open left", left: spot("wheel", 180), right: spot("wheel", 0) },
+  { name: "Open right", left: spot("wheel", 0), right: spot("wheel", 180) },
+  { name: "Both back", left: spot("wheel", 180), right: spot("wheel", 180) },
+  { name: "Arms out", left: spot("wall", 180), right: spot("wall", 0) },
+  { name: "Both to the right", left: spot("wall", 0), right: spot("wall", 0) },
+  { name: "Right crosses", left: spot("wheel", 0), right: spot("wall", 180) },
+  { name: "Both cross", left: spot("wall", 0), right: spot("wall", 180) }
 ];
 
 const canvas = ref<HTMLCanvasElement>();
 const hands = reactive<Record<Side, Spot>>({ left: presets[1].left, right: presets[1].right });
-// Each hand remembers which side of each plane it uses. Wheels start on the outside of the arm.
-const planeSides = reactive<Record<Side, Record<PlaneId, PlaneSide>>>({
+// Each poi remembers its side of every plane. On the wheel both start outside the arms.
+const poiSides = reactive<Record<Side, Record<PlaneId, PlaneSide>>>({
   left: { wall: "a", floor: "a", wheel: "b" },
   right: { wall: "a", floor: "a", wheel: "a" }
 });
+/** Degrees from pointing straight out along the arm. */
+const poiAngles = reactive<Record<Side, number>>({ left: 0, right: 0 });
+/** Poi turns for each turn of the hand. Negative goes against the hand. */
+const poiTurns = ref(-3);
 const active = ref<Side>("right");
 const size = ref(1);
 const mobility = ref(1);
@@ -46,33 +56,34 @@ const error = ref("");
 const verdict = ref<Verdict | null>(null);
 
 const current = computed(() => hands[active.value]);
-const currentPlane = computed(() => planes.find(({ id }) => id === current.value.plane)!);
 const angle = (value: number) => ((Math.round(value) % 360) + 360) % 360;
 
 let stage: ReturnType<typeof createReachStage> | undefined;
 let frame = 0;
 let last: number | undefined;
 
-function place(side: Side, next: Spot) {
-  hands[side] = next;
-  planeSides[side][next.plane] = next.side;
-}
-function setPlane(plane: PlaneId) {
-  const side = active.value;
-  place(side, { ...current.value, plane, side: planeSides[side][plane] });
-}
 function usePreset({ left, right }: (typeof presets)[number]) {
   playing.value = false;
-  place("left", left);
-  place("right", right);
+  Object.assign(hands, { left, right });
+  Object.assign(poiAngles, { left: 0, right: 0 });
 }
 
+const poiOf = (side: Side): Poi => ({
+  side: poiSides[side][hands[side].plane],
+  angle: poiAngles[side]
+});
+const petals = computed(() => {
+  const count = Math.abs(poiTurns.value - 1);
+  if (!count) return "extension";
+  if (!poiTurns.value) return "pointing one way";
+  return `${count}-petal ${poiTurns.value > 0 ? "inspin" : "antispin"}`;
+});
 const state = computed(() => ({
   hands: { left: hands.left, right: hands.right },
+  poi: { left: poiOf("left"), right: poiOf("right") },
   active: active.value,
   body: { size: size.value, mobility: mobility.value, step: step.value, straight: straight.value },
-  turn: auto.value ? null : turn.value,
-  circles: circlesFor(planeSides[active.value])
+  turn: auto.value ? null : turn.value
 }));
 function show(next: typeof state.value) {
   if (!stage) return;
@@ -89,7 +100,7 @@ watch(
   { flush: "post" }
 );
 
-/** Carries both hands round their own circles, keeping the gap you set between them. */
+/** Carries both hands round their own circles and turns the poi, keeping the timing you set. */
 function spin(now: number) {
   if (last !== undefined) {
     // A background tab stops drawing. Carry on from there instead of leaping ahead.
@@ -97,6 +108,7 @@ function spin(now: number) {
     for (const side of sides) {
       const way = side === "left" && opposite.value ? -1 : 1;
       hands[side] = { ...hands[side], angle: (hands[side].angle + way * by + 360) % 360 };
+      poiAngles[side] = (poiAngles[side] + way * by * (poiTurns.value - 1)) % 360;
     }
   }
   last = now;
@@ -125,7 +137,6 @@ const reason = computed(() => {
     behind: `${arm} is too far behind the chest.`,
     across: `${arm} is too far across the body.`,
     front: `${arm} has to pass in front of the body.`,
-    back: `${arm} has to pass behind the body.`,
     twist: "The hips and spine are twisting hard. Try letting the feet step."
   }[v.problem];
   return `${why} ${opened}`;
@@ -143,7 +154,8 @@ onMounted(async () => {
         playing.value = false;
         active.value = side;
       },
-      move: place
+      move: (side, next) => (hands[side] = next),
+      turnPoi: (side, next) => (poiAngles[side] = next)
     });
     await stage.load();
     show(state.value);
@@ -191,19 +203,9 @@ onBeforeUnmount(() => {
             v-for="p in planes"
             :key="p.id"
             :aria-pressed="current.plane === p.id"
-            @click="setPlane(p.id)"
+            @click="hands[active] = { ...current, plane: p.id }"
           >
             {{ p.label }}
-          </button>
-        </div>
-        <div class="segment wide" role="group" aria-label="Side of the plane">
-          <button
-            v-for="s in ['a', 'b'] as const"
-            :key="s"
-            :aria-pressed="current.side === s"
-            @click="place(active, { ...current, side: s })"
-          >
-            <b>{{ s }}</b> {{ currentPlane.sides[s] }}
           </button>
         </div>
         <label>
@@ -216,12 +218,44 @@ onBeforeUnmount(() => {
             max="359"
             :value="angle(current.angle)"
             @input="
-              place(active, {
+              hands[active] = {
                 ...current,
                 angle: Number(($event.target as HTMLInputElement).value)
-              })
+              }
             "
           />
+        </label>
+      </section>
+
+      <section>
+        <h2>Poi</h2>
+        <div class="segment wide" role="group" aria-label="Side of the arm">
+          <button
+            v-for="s in ['a', 'b'] as const"
+            :key="s"
+            :aria-pressed="poiSides[active][current.plane] === s"
+            @click="poiSides[active][current.plane] = s"
+          >
+            <b>{{ s }}</b> {{ sideLabel(current.plane, active, s) }}
+          </button>
+        </div>
+        <label>
+          <span
+            >Angle from the arm <output>{{ angle(poiAngles[active]) }}°</output></span
+          >
+          <input
+            type="range"
+            min="0"
+            max="359"
+            :value="angle(poiAngles[active])"
+            @input="poiAngles[active] = Number(($event.target as HTMLInputElement).value)"
+          />
+        </label>
+        <label>
+          <span
+            >Flower <output>{{ petals }}</output></span
+          >
+          <input v-model.number="poiTurns" type="range" min="-5" max="5" step="1" />
         </label>
         <div class="row">
           <button class="solid" @click="playing = !playing">
@@ -285,7 +319,7 @@ onBeforeUnmount(() => {
     <footer>
       <span><i class="easy" />Comfortable</span><span><i class="stretch" />Stretch</span
       ><span><i class="no" />Can’t reach</span>
-      <small>Drag a hand along the circles. Drag anywhere else to orbit.</small>
+      <small>Drag a hand or a poi. Drag anywhere else to orbit.</small>
     </footer>
   </main>
 </template>
