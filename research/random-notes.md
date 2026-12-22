@@ -47,3 +47,20 @@
 - maybe mine the dave statik for some nice patterns.
 - make nice chasing patterns in qt time.
 - qt stall editor? atm it's a faff to make them. wonder if there could be a better thing like the beat graph ... hmm i mean each stall poin it just a node on the graph and qt timing has a specific feeling of hitting stuff at the same time hmmmmmmm this could be fun.
+
+### Rastaxel pendulum settings to revisit
+
+Build a larger exploration around this configuration. Scope is open.
+
+Open the Rastaxel pendulum experiment at `/lab/pendulum`. Each poi repeats one full gravity pendulum cycle (two downswings) followed by one full circle. The motif spans 2 units across 8 quarter steps.
+
+| Setting | Left | Right |
+| --- | --- | --- |
+| Track offset | 0 | 4 quarter steps (1.00 unit, half a motif) |
+| Hand radius | 0.5 | 0.5 |
+| Hand start phase | −180° | −180° |
+| Hand speed (ω) | 0.5 circles/unit | 0.5 circles/unit |
+| Direction | Inward | Outward |
+
+- Pendulum amplitude was 64°. Playback was set to 0.25×.
+- In the paused reference pose, both tethers point straight down. The blue trail loops above the hands, and the red trail forms a shallow arc below.
