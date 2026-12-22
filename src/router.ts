@@ -112,6 +112,11 @@ export const router = createRouter({
       component: loadThreeDDebugPage
     },
     {
+      path: "/lab/poi-performer",
+      name: "poi-performer",
+      component: () => import("@/lab/experiments/poi-performer/PoiPerformerPage.vue")
+    },
+    {
       ...VRM_RIG_ROUTE,
       component: loadVrmRigLabPage
     }
