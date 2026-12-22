@@ -1,0 +1,17 @@
+,,,,,
+ss clockwise left weave,,,,
+t,facing,left,right,
+0,0,C a down,L b up,
+1,0,L b up,L b down,
+2,0,L b down,C a up,
+3,0,C a up,C b down,
+4,0,C a down,L b up,
+5,0,L b up,L b down,
+6,0,L b down,C a up,
+7,180,C b up,R a down,
+8,180,L a down,C b up,
+,180,L a up,L a down
+5,180,C b down,L a up
+6,180,C b up,C b down
+7,180,C b down,R a up
+8,180,C b up,R a down
