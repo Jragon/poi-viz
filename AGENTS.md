@@ -28,6 +28,8 @@ Build a poi simulation engine and supporting application that are testable and e
 - Keep theory and overlays separate from engine behavior.
 - Scaffold repetitive work (types, validators, fixtures, tests, wiring).
 - Require measurable validation for behavior changes.
+- Commit as you go. Make a small commit each time a coherent piece works and its checks pass, instead of one
+  large commit at the end. Push only when asked.
 
 ## Repository Architecture
 
