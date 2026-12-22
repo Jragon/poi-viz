@@ -5,15 +5,17 @@ import { usePatternRegistry } from "@/patterns/usePatternRegistry";
 import { compileMotion, patterns } from "./patterns";
 import type { View } from "./scene";
 import { createStage, views } from "./stage";
+import { planReach } from "./planReach";
 import { choreograph, sides } from "./staging";
 
 const canvas = ref<HTMLCanvasElement>();
 const registry = usePatternRegistry();
 const choices = computed(() => patterns(registry.entries.value));
+const labels = { authoring: "Authored", "stall-graph": "Stall", "beat-graph": "Beat" };
 const options = computed(() =>
-  choices.value.map(({ id, name, saved }) => ({
+  choices.value.map(({ id, name, saved, source }) => ({
     value: id,
-    label: saved ? `Saved · ${name}` : name
+    label: saved ? `${labels[source.kind]} · ${name}` : name
   }))
 );
 const id = ref("reel");
@@ -21,30 +23,60 @@ const selected = computed(() => choices.value.find((p) => p.id === id.value)!);
 const hand = ref<"both" | "left" | "right">("both");
 const view = ref<View | null>("Front");
 const playing = ref(true);
-const speed = ref(1);
+const mel = computed(() => selected.value.source.kind === "beat-graph");
+const beatSpeed = ref(1);
+const planeSpeed = ref(0.5);
+const speed = computed({
+  get: () => (mel.value ? beatSpeed : planeSpeed).value,
+  set: (value: number) => {
+    const preference = mel.value ? beatSpeed : planeSpeed;
+    preference.value = value;
+  }
+});
 const time = ref(0);
 const ready = ref(false);
 const error = ref("");
 const poseWarning = ref("");
 const motion = computed(() => {
   try {
-    return { ...compileMotion(selected.value.graph), error: "" };
+    const { source } = selected.value;
+    if (source.kind !== "beat-graph") return { ...planReach(source), error: "" };
+    const { graph } = source;
+    const mel = compileMotion(graph);
+    return {
+      bounds: undefined,
+      duration: mel.duration,
+      warnings: mel.warnings,
+      scale: 1,
+      hands: graph.tracks.map((track) => track.hand),
+      ticks: Array.from(
+        { length: graph.cycleSteps - 1 },
+        (_, i) => ((i + 1) * mel.duration) / graph.cycleSteps
+      ),
+      pose: choreograph(mel, hand.value === "both" ? sides : [hand.value]),
+      error: ""
+    };
   } catch (e) {
-    return { error: String(e), duration: 0, warnings: [], sample: null };
+    return {
+      bounds: undefined,
+      error: String(e),
+      duration: 0,
+      warnings: [],
+      pose: null,
+      hands: [] as (typeof sides)[number][],
+      ticks: [],
+      scale: 1
+    };
   }
 });
 const duration = computed(() => motion.value.duration);
-const pose = computed(() => {
-  const { sample, duration } = motion.value;
-  if (!sample) return null;
-  return choreograph({ sample, duration }, hand.value === "both" ? sides : [hand.value]);
-});
 let stage: ReturnType<typeof createStage> | undefined;
 let last: number | undefined;
 let frame: number;
 function draw() {
-  if (!ready.value || !pose.value) return;
-  poseWarning.value = stage?.draw(pose.value(time.value)) ?? "";
+  if (!ready.value || !motion.value.pose) return;
+  poseWarning.value =
+    stage?.draw(motion.value.pose(time.value), mel.value ? "both" : hand.value) ?? "";
 }
 function tick(now: number) {
   if (last !== undefined && duration.value)
@@ -61,8 +93,9 @@ function refresh() {
 }
 watch([playing, ready, hand, speed], refresh);
 watch(selected, () => {
-  const tracks = selected.value.graph.tracks;
-  hand.value = tracks.length === 1 ? tracks[0].hand : "both";
+  const { hands, bounds } = motion.value;
+  stage?.setBounds(bounds);
+  hand.value = hands.length === 1 ? hands[0] : "both";
   time.value = 0;
   refresh();
 });
@@ -86,6 +119,7 @@ onMounted(async () => {
   try {
     stage = createStage(canvas.value!, () => (view.value = null));
     await stage.load();
+    stage.setBounds(motion.value.bounds);
     ready.value = true;
   } catch (e) {
     error.value = String(e);
@@ -105,7 +139,10 @@ onBeforeUnmount(() => {
           ><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg
         ></RouterLink>
         <div>
-          <h1>Poi performer</h1>
+          <h1>
+            Poi performer
+            <span v-if="motion.scale < 0.995"> · Fit {{ Math.round(motion.scale * 100) }}%</span>
+          </h1>
           <label class="picker"
             ><FrameStableSelect v-model="id" :options="options" aria-label="Pattern" /><svg
               viewBox="0 0 24 24"
@@ -130,22 +167,19 @@ onBeforeUnmount(() => {
       </aside>
     </section>
     <footer>
-      <div class="hands" role="group" aria-label="Active hands">
+      <div class="hands" role="group" :aria-label="mel ? 'Active hands' : 'Visible poi'">
+        <small v-if="!mel">Show poi</small>
         <button
           v-for="h in ['left', 'both', 'right'] as const"
           :key="h"
           :aria-pressed="hand === h"
-          :disabled="
-            h === 'both'
-              ? selected.graph.tracks.length !== 2
-              : !selected.graph.tracks.some((t) => t.hand === h)
-          "
+          :disabled="h === 'both' ? motion.hands.length !== 2 : !motion.hands.includes(h)"
           @click="hand = h"
         >
           <i v-if="h !== 'both'" :class="h" />{{ h }}
         </button>
       </div>
-      <div class="player">
+      <div v-if="motion.pose" class="player">
         <button class="play" :aria-label="playing ? 'Pause' : 'Play'" @click="playing = !playing">
           <svg viewBox="0 0 24 24">
             <path :d="playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M6 3v18l15-9z'" />
@@ -153,11 +187,7 @@ onBeforeUnmount(() => {
         </button>
         <div class="timeline">
           <div class="rail" :style="{ '--progress': (100 * time) / (duration || 1) + '%' }">
-            <i
-              v-for="n in selected.graph.cycleSteps - 1"
-              :key="n"
-              :style="{ left: (100 * n) / selected.graph.cycleSteps + '%' }"
-            />
+            <i v-for="n in motion.ticks" :key="n" :style="{ left: (100 * n) / duration + '%' }" />
           </div>
           <input
             aria-label="Scrub pattern"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createLowerWrapBeatGraph } from "@/lab/experiments/mel-body-tracing/beat-graph/lowerWrapSeed";
-import { compileMotion, patterns } from "@/lab/experiments/poi-performer/patterns";
+import { compileMotion, beatPresets, patterns } from "@/lab/experiments/poi-performer/patterns";
 import { createPatternRegistry } from "@/patterns/usePatternRegistry";
 
 describe("poi performer motion", () => {
@@ -13,11 +13,13 @@ describe("poi performer motion", () => {
       { name: "My right wrap" }
     );
     const options = patterns(registry.entries.value);
-    const saved = options.filter((item) => item.saved);
+    const saved = options.filter((item) => item.saved && item.source.kind === "beat-graph");
     expect(saved).toHaveLength(1);
     expect(saved[0].name).toBe("My right wrap");
     expect(new Set(options.map(({ id }) => id)).size).toBe(options.length);
-    const motion = compileMotion(saved[0].graph);
+    const source = saved[0].source;
+    if (source.kind !== "beat-graph") throw Error("Expected a beat graph");
+    const motion = compileMotion(source.graph);
     expect(motion.duration).toBe(3);
     expect(motion.sample(0).left).toBeUndefined();
     expect(motion.sample(0).right!.hand.x).toBeCloseTo(0.5);
@@ -26,7 +28,7 @@ describe("poi performer motion", () => {
 
   it("retains the low cosmo's six outward crossings and changes the arm route only at the native gate", () => {
     const { sample, duration } = compileMotion(
-      patterns([]).find(({ id }) => id === "low-open")!.graph
+      beatPresets().find(({ id }) => id === "low-open")!.graph
     );
     expect(duration).toBe(4);
     expect(sample(0).right).toMatchObject({ hand: { z: 0.4 }, route: -1 });
@@ -49,7 +51,7 @@ describe("poi performer motion", () => {
     }
   });
 
-  it.each(patterns([]))(
+  it.each(beatPresets())(
     "$id preserves the tether and repeats at the seam and after seeking",
     ({ graph }) => {
       const { sample, duration, warnings } = compileMotion(graph);

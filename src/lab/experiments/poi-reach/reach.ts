@@ -207,7 +207,12 @@ export function armStrain(point: Vec3, side: Side, turn: number, mobility: numbe
  * The wall plane is in front of the body, so an arm that crosses over passes in front of the chest. An
  * arm out to its own side may open past the chest, since the body is not in the way.
  */
-function wallStrain(spot: Spot, point: Vec3, side: Side, turn: number): Strain | null {
+export function wallStrain(
+  spot: Pick<Spot, "plane">,
+  point: Vec3,
+  side: Side,
+  turn: number
+): Strain | null {
   if (spot.plane !== "wall") return null;
   const local = toChest(point, turn);
   const out = sideSign(side) * local.x - SHOULDER_WIDTH;

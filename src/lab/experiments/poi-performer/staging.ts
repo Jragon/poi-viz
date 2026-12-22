@@ -61,6 +61,8 @@ export interface StagedArm extends Omit<ArmCues, "x" | "y" | "z"> {
 }
 
 export interface Staging {
+  /** Vertical beat cue for the pelvis, independent of the displayed poi. */
+  readonly beat: number;
   /** Torso turn. Positive brings the performer's left shoulder forward. */
   readonly yaw: number;
   readonly arms: Partial<Record<Side, StagedArm>>;
@@ -237,6 +239,7 @@ export function choreograph(
         stack: stack(time)
       };
     }
-    return { yaw: yaw(time), arms };
+    const lead = arms.right ?? arms.left;
+    return { yaw: yaw(time), arms, beat: lead ? lead.head.y - lead.hand.y : 0 };
   };
 }

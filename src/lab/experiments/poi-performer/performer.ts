@@ -50,7 +50,14 @@ function aimSoftly(bone: Object3D, rest: V, axis: V, roll: V) {
   const local = axis.clone().transformDirection(bone.parent!.matrixWorld.clone().invert());
   const swing = new Quaternion().setFromUnitVectors(rest.clone().normalize(), local);
   aim(bone, rest, axis, roll);
-  bone.quaternion.slerp(swing, 0.5);
+  // Near half a turn the shortest twist switches direction. Keep the
+  // hinge orientation there, easing back to half twist away from the seam.
+  const twist = Math.abs(bone.quaternion.dot(swing));
+  const alignment = rest.clone().normalize().dot(local);
+  bone.quaternion.slerp(
+    swing,
+    0.5 * MathUtils.smoothstep(twist, 0, 0.65) * MathUtils.smoothstep(alignment, -1, -0.8)
+  );
   bone.updateWorldMatrix(false, true);
 }
 
@@ -177,11 +184,9 @@ export function createPerformer(vrm: VRM) {
   const left = prepareSide("left"),
     right = prepareSide("right");
 
-  return ({ yaw, arms }: Staging) => {
+  return ({ yaw, arms, beat }: Staging) => {
     humanoid.resetNormalizedPose();
     pelvis.position.copy(hipsRest);
-    const lead = arms.right ?? arms.left;
-    const beat = lead ? lead.head.y - lead.hand.y : 0;
     pelvis.position.y -= 0.02 + 0.03 * yaw * yaw - 0.008 * beat;
     pelvis.position.x += 0.02 * yaw;
     // The hips lead a little. The spine carries the rest, and the head stays with the audience.

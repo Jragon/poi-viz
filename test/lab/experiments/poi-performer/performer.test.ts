@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { VRMLoaderPlugin, type VRM, type VRMHumanBoneName } from "@pixiv/three-vrm";
 import { Line3, Vector3 } from "three";
@@ -8,7 +9,9 @@ import {
   buildCosmoBeatGraph,
   VALID_COSMO_PAIRS
 } from "@/lab/experiments/mel-body-tracing/explorers/cosmoRules";
-import { compileMotion, patterns } from "@/lab/experiments/poi-performer/patterns";
+import { planReach } from "@/lab/experiments/poi-performer/planReach";
+import { createPatternRegistry } from "@/patterns/usePatternRegistry";
+import { compileMotion, beatPresets, patterns } from "@/lab/experiments/poi-performer/patterns";
 import { createPerformer } from "@/lab/experiments/poi-performer/performer";
 import { choreograph } from "@/lab/experiments/poi-performer/staging";
 
@@ -32,7 +35,159 @@ describe("neutral performer", () => {
   function point(name: VRMHumanBoneName) {
     return vrm.humanoid.getRawBoneNode(name)!.getWorldPosition(new Vector3());
   }
-  const low = compileMotion(patterns([]).find((p) => p.id === "low-open")!.graph);
+  // Frozen before introducing authored and stall playback. Sample the actual avatar,
+  // including the in-between poses, to a millionth of a scene unit.
+  it.each(beatPresets())("$id retains Mel's complete movement", ({ graph }) => {
+    const motion = compileMotion(graph);
+    const pose = choreograph(motion);
+    const trace = createHash("sha256");
+    for (let i = 0; i < 120; i++) {
+      const frame = pose((motion.duration * i) / 120);
+      const grips = perform(frame);
+      const values = [motion.duration, frame.yaw, ...point("chest").toArray()];
+      for (const side of ["left", "right"] as const) {
+        const { x, y, z } = frame.arms[side]!.head;
+        values.push(
+          ...point(`${side}UpperArm`).toArray(),
+          ...point(`${side}LowerArm`).toArray(),
+          ...point(`${side}Hand`).toArray(),
+          ...grips[side].toArray(),
+          x,
+          y,
+          z
+        );
+      }
+      trace.update(JSON.stringify(values.map((n) => Math.round(n * 1e6))));
+    }
+    expect(trace.digest("hex")).toMatchSnapshot();
+  });
+
+  const registry = createPatternRegistry({ storage: null });
+  const planePatterns = patterns(registry.entries.value).filter(
+    (p) => p.source.kind !== "beat-graph"
+  );
+  it.each(planePatterns)(
+    "$name keeps grips, elbows and sleeves continuous on the actual rig",
+    ({ source }) => {
+      if (source.kind === "beat-graph") throw Error("Expected a plane pattern");
+      const { pose, duration, hands, warnings } = planReach(source);
+      expect(warnings).toEqual([]);
+      const frames = Math.ceil(duration * 120);
+      const measure = (side: "left" | "right") => ({
+        elbow: point(`${side}LowerArm`),
+        upper: vrm.humanoid.getRawBoneNode(`${side}UpperArm`)!.quaternion.clone(),
+        lower: vrm.humanoid.getRawBoneNode(`${side}LowerArm`)!.quaternion.clone(),
+        foot: point(`${side}Foot`)
+      });
+      perform(pose(0));
+      const last = { left: measure("left"), right: measure("right") };
+      let error = 0,
+        back = 0,
+        extension = 0,
+        jump = 0,
+        twist = 0;
+      for (let i = 1; i <= frames; i++) {
+        const frame = pose((duration * i) / frames);
+        const grips = perform(frame);
+        for (const side of hands) {
+          const { x, y, z } = frame.arms[side]!.hand;
+          const now = measure(side);
+          const shoulder = point(`${side}UpperArm`);
+          const relative = now.elbow.clone().sub(shoulder);
+          const before = last[side];
+          error = Math.max(
+            error,
+            grips[side].distanceTo(new Vector3(x, y, -z)),
+            now.foot.distanceTo(before.foot)
+          );
+          extension = Math.max(extension, grips[side].distanceTo(shoulder));
+          back = Math.max(
+            back,
+            relative.z * Math.cos(frame.yaw) - relative.x * Math.sin(frame.yaw)
+          );
+          jump = Math.max(jump, now.elbow.distanceTo(before.elbow));
+          twist = Math.max(twist, now.upper.angleTo(before.upper), now.lower.angleTo(before.lower));
+          last[side] = now;
+        }
+      }
+      expect(error).toBeLessThan(1e-5);
+      expect(extension).toBeLessThan(1.1);
+      expect(back).toBeLessThan(0.26);
+      expect(jump).toBeLessThan(0.11);
+      expect(twist).toBeLessThan(0.45);
+    }
+  );
+
+  it.each([
+    ...planePatterns.filter((p) => p.name === "itai 3d" || p.source.kind === "stall-graph"),
+    {
+      name: "Split wall",
+      source: {
+        kind: "stall-graph",
+        draft: {
+          version: 1,
+          beatCount: 4,
+          tracks: { left: ["U", "R", "D", "L"], right: ["D", "L", "U", "R"] }
+        }
+      } as const
+    }
+  ])(
+    "$name leaves room between the grips and forearms through each crossing",
+    ({ source, name }) => {
+      if (source.kind === "beat-graph") throw Error();
+      const { pose, duration } = planReach(source);
+      let hands = Infinity,
+        forearms = Infinity,
+        ball = Infinity,
+        ribs = Infinity;
+      for (let i = 0; i < duration * 120; i++) {
+        const frame = pose(i / 120);
+        const grips = perform(frame);
+        const left = new Line3(point("leftLowerArm"), grips.left);
+        const right = new Line3(point("rightLowerArm"), grips.right);
+        hands = Math.min(hands, grips.left.distanceTo(grips.right));
+        for (const side of ["left", "right"] as const) {
+          const line = side === "left" ? left : right;
+          const { x, y, z } = frame.arms[side]!.head;
+          const centre = new Vector3(x, y, -z);
+          ball = Math.min(
+            ball,
+            centre.distanceTo(line.closestPointToPoint(centre, true, new Vector3()))
+          );
+        }
+        for (let k = 0; k <= 20; k++) {
+          const p = left.at(k / 20, new Vector3());
+          forearms = Math.min(
+            forearms,
+            p.distanceTo(right.closestPointToPoint(p, true, new Vector3()))
+          );
+        }
+        // Check elbow depth against the turned chest, not world Z.
+        if (name === "itai 3d")
+          for (const { start } of [left, right]) {
+            const elbow = start.clone().applyAxisAngle(new Vector3(0, 1, 0), frame.yaw);
+            if (Math.abs(elbow.x) < 0.26 && elbow.y < 0.35) ribs = Math.min(ribs, -elbow.z);
+          }
+      }
+      // Distances are between centre lines. At the tightest crossings the
+      // sleeves should nearly brush (about 8–10 cm between forearm axes).
+      expect(hands).toBeGreaterThan(0.2);
+      expect(forearms).toBeGreaterThan(0.13);
+      if (
+        ["itai 3d", "Three-plane stalls", "Three-plane stalls · crossed", "Split wall"].includes(
+          name
+        )
+      )
+        expect(forearms).toBeLessThan(0.19);
+      expect(ball).toBeGreaterThan(name === "Split wall" ? 0.1 : 0.13);
+      if (name === "itai 3d") {
+        expect(Number.isFinite(ribs)).toBe(true);
+        expect(ribs).toBeGreaterThan(0.3);
+      }
+    }
+  );
+
+  const low = compileMotion(beatPresets().find((p) => p.id === "low-open")!.graph);
   const both = choreograph(low);
   const rightOnly = choreograph(low, ["right"]);
 
@@ -55,7 +210,7 @@ describe("neutral performer", () => {
     expect(point("rightLowerArm").x).toBeGreaterThan(0.5);
   });
 
-  it.each(patterns([]))(
+  it.each(beatPresets())(
     "$id keeps measured lengths, planted feet, grip exits and continuous elbows through the loop",
     ({ graph }) => {
       const motion = compileMotion(graph);
@@ -125,42 +280,49 @@ describe("neutral performer", () => {
     return { torso, head, gripError };
   }
 
-  it.each(patterns([]))("$id keeps the arms outside the torso and head", ({ graph }) => {
+  it.each(beatPresets())("$id keeps the arms outside the torso and head", ({ graph }) => {
     const { torso, head } = clearances(compileMotion(graph));
     expect(torso).toBeGreaterThan(0.98);
     expect(head).toBeGreaterThan(1.1);
   });
 
-  it.each(patterns([]))("$id moves the hands, elbows and poi without snapping", ({ id, graph }) => {
-    const motion = compileMotion(graph);
-    const pose = choreograph(motion);
-    const step = 1 / 240;
-    const count = Math.round(motion.duration * 240);
-    const tracks: Record<string, Vector3[]> = { hand: [], elbow: [], poi: [] };
-    for (let i = 0; i < count; i++) {
-      const staging = pose(i * step);
-      tracks.hand.push(perform(staging).right.clone());
-      tracks.elbow.push(point("rightLowerArm"));
-      const { x, y, z } = staging.arms.right!.head;
-      tracks.poi.push(new Vector3(x, y, z));
+  it.each(beatPresets())(
+    "$id moves the hands, elbows and poi without snapping",
+    ({ id, graph }) => {
+      const motion = compileMotion(graph);
+      const pose = choreograph(motion);
+      const step = 1 / 240;
+      const count = Math.round(motion.duration * 240);
+      const tracks: Record<string, Vector3[]> = { hand: [], elbow: [], poi: [] };
+      for (let i = 0; i < count; i++) {
+        const staging = pose(i * step);
+        tracks.hand.push(perform(staging).right.clone());
+        tracks.elbow.push(point("rightLowerArm"));
+        const { x, y, z } = staging.arms.right!.head;
+        tracks.poi.push(new Vector3(x, y, z));
+      }
+      // Peak jerk in world units/s³. The beat graph's own hands reach about 800, and stacking arms as
+      // they met used to reach 45,000.
+      const jerk = (track: Vector3[]) =>
+        Math.max(
+          ...track.map((p, i) => {
+            const at = (k: number) => track[(i + k + count) % count];
+            const change = at(2)
+              .clone()
+              .addScaledVector(at(1), -3)
+              .addScaledVector(p, 3)
+              .sub(at(-1));
+            return change.length() / step ** 3;
+          })
+        );
+      expect(jerk(tracks.hand)).toBeLessThan(400);
+      expect(jerk(tracks.poi)).toBeLessThan(1500);
+      // Elbows swing round quickly behind the head.
+      expect(jerk(tracks.elbow)).toBeLessThan(id === "high" || id === "diagonal" ? 2600 : 1000);
     }
-    // Peak jerk in world units/s³. The beat graph's own hands reach about 800, and stacking arms as
-    // they met used to reach 45,000.
-    const jerk = (track: Vector3[]) =>
-      Math.max(
-        ...track.map((p, i) => {
-          const at = (k: number) => track[(i + k + count) % count];
-          const change = at(2).clone().addScaledVector(at(1), -3).addScaledVector(p, 3).sub(at(-1));
-          return change.length() / step ** 3;
-        })
-      );
-    expect(jerk(tracks.hand)).toBeLessThan(400);
-    expect(jerk(tracks.poi)).toBeLessThan(1500);
-    // Elbows swing round quickly behind the head.
-    expect(jerk(tracks.elbow)).toBeLessThan(id === "high" || id === "diagonal" ? 2600 : 1000);
-  });
+  );
 
-  it.each(patterns([]))("$id keeps the poi balls out of the torso", ({ graph }) => {
+  it.each(beatPresets())("$id keeps the poi balls out of the torso", ({ graph }) => {
     const motion = compileMotion(graph);
     const pose = choreograph(motion);
     for (let i = 0; i < 60 * motion.duration; i++) {

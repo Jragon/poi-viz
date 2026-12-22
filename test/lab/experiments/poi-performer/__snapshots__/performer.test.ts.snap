@@ -1,0 +1,23 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`neutral performer > 'diagonal' retains Mel's complete movement 1`] = `"685f82e2cf83cd9b1023cfd9a4e58a8457983c8f8735c88aa8a5549c0149b8a3"`;
+
+exports[`neutral performer > 'high' retains Mel's complete movement 1`] = `"c2c882ab1e24364448eccad201f1bc1d792834c1a35a8dd0ede78e81ca261ff9"`;
+
+exports[`neutral performer > 'low-closed' retains Mel's complete movement 1`] = `"e886e782bbc79af705d5bc83cfcde020099578d7684a664022f4baecf3091020"`;
+
+exports[`neutral performer > 'low-half-closed-left' retains Mel's complete movement 1`] = `"cf98f378f9ba8949adeab657997cfa957279ea4c3a81f41db32c7320abfd51b6"`;
+
+exports[`neutral performer > 'low-half-closed-right' retains Mel's complete movement 1`] = `"9e51e4463925e1fa44a571bef9bb27385bbae4001ccc5233e96b445d749c56b2"`;
+
+exports[`neutral performer > 'low-half-open-left' retains Mel's complete movement 1`] = `"0283b618eb3f591dc0b3971600331d14a448deec86fa995b985b7921328a4a1c"`;
+
+exports[`neutral performer > 'low-half-open-right' retains Mel's complete movement 1`] = `"8dbe4a87f0e83be417d05db0c39647fd3a2093b97d0aca6bb85ac3eb8aa11629"`;
+
+exports[`neutral performer > 'low-linked-left' retains Mel's complete movement 1`] = `"d6fb0cef769cf433b6de4ef15a30f08358251b0b464cbc2fcca6dedd8cf74204"`;
+
+exports[`neutral performer > 'low-linked-right' retains Mel's complete movement 1`] = `"724a0cb18eb0726cb51f6dc76d07391e54bbf938860f6a3e04b909c019655a68"`;
+
+exports[`neutral performer > 'low-open' retains Mel's complete movement 1`] = `"0e852b21eacf28b7133d14aaeed9fbc948ecbbc0a4ac869ed8b3fa2e7d6b7834"`;
+
+exports[`neutral performer > 'reel' retains Mel's complete movement 1`] = `"dd0aa02ab5adc3aaac8f3403a4772f615f5953ccc1d923f22e7a72314e7e181b"`;

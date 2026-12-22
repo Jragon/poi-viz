@@ -236,7 +236,11 @@ export function createReachStage(
         arm(side, toChest(points[side], step), toChest(points[side], turn), body.straight)
       ])
     );
-    const grips = performer!({ yaw: T.MathUtils.degToRad(turn - step), arms });
+    const grips = performer!({
+      yaw: T.MathUtils.degToRad(turn - step),
+      arms,
+      beat: arms.right.head.y - arms.right.hand.y
+    });
     feet.rotation.y = -T.MathUtils.degToRad(step);
     feet.updateMatrixWorld(true);
     for (const side of sides) {

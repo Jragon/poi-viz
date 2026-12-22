@@ -1,9 +1,80 @@
 # Poi Performer Lab
 
-`/lab/poi-performer` shows one plain performer spinning a compiled beat graph. It is a verification
-view for Mel's patterns. Source remains authoritative when this document and the code disagree.
+`/lab/poi-performer` plays saved authored patterns, stall graphs and Mel beat graphs on the same
+VRM. The picker reads the pattern registry in this browser. The five stall examples and Mel presets
+live in the lab and never write to the registry. Pick **Angle** for depth, **Side** for a wheel
+flower, or **Overhead** to inspect a crossing. The timeline ticks mark compiled segment boundaries.
 
-## Pipeline
+## Authored patterns and stall graphs
+
+At quarter speed, compare these patterns in Front, Angle and Side views.
+
+| Pattern | What to look for |
+| --- | --- |
+| Authored · itai 3d | Both hands go forward twice. The arm coming down crosses above the other and stays above until the grips separate. |
+| Three-plane stalls | A crossed pass followed by an open pass. At 0.50 and 1.25 seconds the hands reach in opposite directions. |
+| Three-plane stalls · open | Both hands travel on their own sides before opening front and back. |
+| Three-plane stalls · crossed | Both passes cross. The hand going back has to come around the ribs first. |
+| Wheel and wall | One hand opens back as the other reaches across in front. |
+| Wheel flower · split time | Chest turns towards the arm travelling back and passes through centre at vertical. |
+
+**Show poi** hides the other prop while both arms continue moving. A missing track leaves its arm at rest.
+
+`planeMotion.ts` uses the registry compiler, prepares the result once and evaluates the engine
+at the requested time. Each plane fixes one coordinate in the original forward-facing frame.
+The camera and the chest never turn the planes.
+
+| Plane | Fixed coordinate | Poi A | Poi B | Unspecified |
+| --- | --- | --- | --- | --- |
+| Wall | In front of chest | In front of arm | Behind arm | Front |
+| Wheel | At that shoulder | Right of arm | Left of arm | Outside, left B and right A |
+| Horizontal (floor) | One height per horizontal passage | Above arm | Below arm | Above |
+
+Single-plane hands trace the source path about a fixed centre. When both hands share wall,
+the centres sit 0.14 units either side of the midline. On a shared horizontal plane the centres
+sit 0.15 units above and below [Reach](POI_REACH_LAB.md)'s chest height.
+
+For mixed planes the centre can move **within** the current plane. This changes the shape of
+the transfer while keeping its timing. The grip at a shared cardinal is continuous.
+
+- Wall depth falls away when reaching forward or back. A crossed hand travelling towards the
+  back sweeps out around the ribs. Paired three-plane patterns use extra shoulder travel when
+  one hand reaches forward and the other reaches back.
+- A horizontal run carries the height of its entry, high or low, all the way to its exit.
+  The neighbouring vertical segments ease into and out of that height. Planning wraps around
+  the loop so the seam can fall in the middle of a run.
+
+Only the tether gets the side offset. Its perpendicular component eases through zero at a side
+or plane change over at most 80 ms on either side. The projected direction retains the evaluated
+phase and the cord retains its evaluated length after scaling. No arm scooping or collision response.
+
+`planReach.ts` compares planted chest angles across the loop using Reach's arm and wall comfort
+scores, reach distance and the cost of changing angle. A back reach invites a turn towards that
+side. Through a high/low crossing the lower shoulder comes forward. The planner chooses a seam
+pose, then repeats the search with the closing transition included. A second search chooses
+elbow directions near the relaxed hold, leaving room over the ribs and penalising elbows too
+far back. Only body cues are filtered. Stalls and reversals retain their evaluated timing.
+
+If a reach exceeds the soft arm limit or drives the elbow too far back, the planner fits both
+hand displacements and both cords by one factor about the staged centres. It rechecks posture at the
+smaller size. **Fit** reports this scale. The fit uses a sampled shoulder model, with additional
+checks at segment boundaries and radius keys. The stage reports any remaining grip error.
+
+Tracks repeat independently. The player looks for a common period within 32 repeats of the
+longer track and 256 of either. A source that does not join shows a reset warning. A partially
+valid stall graph plays its valid hand with a diagnostic. Planning is limited to 12,000 body
+samples or 256 repeats per track and reports an error above those limits.
+
+The clearance checks cover the example crossings. Other combinations, especially coincident
+tracks, can still overlap. The planner does not detect contact between meshes or move an arm
+to avoid a passing poi.
+
+## Mel beat graphs
+
+The original beat graph path retains its own plane offsets, wrapping, hand isolation and timing.
+The regression snapshots in `performer.test.ts` cover 120 poses per preset on the actual rig,
+including the chest, shoulders, elbows, wrists, grips and poi. Investigate a difference before
+updating a snapshot.
 
 ```text
 PoiBeatGraph (built in, or saved in the pattern registry)
@@ -18,7 +89,7 @@ PoiBeatGraph (built in, or saved in the pattern registry)
 Every stage is a pure function of time, so scrubbing and looping reproduce the same pose. Staging plans
 the whole loop when a pattern is chosen, then reads poses back from that plan.
 
-## Staging
+### Beat graph staging
 
 A beat graph puts both hands on the same lanes and moves them straight through the body. Staging
 changes where the hands are drawn, not their order or the poi's phase:
@@ -41,7 +112,7 @@ first hand is slightly higher. If both hands arrive together, the right arm goes
 Drawn hand positions therefore differ from the compiled coordinates. Use the beat-graph editor to
 inspect exact engine output.
 
-## Patterns and references
+### Beat graph patterns and references
 
 The menu has a low reel, the low cosmo in all eight timings, open high and upper diagonal cosmos, and
 every saved beat graph. The offset is how many half-beats the right hand trails the left.

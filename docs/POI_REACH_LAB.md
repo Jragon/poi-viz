@@ -1,8 +1,9 @@
 # Poi Reach Lab
 
 `/lab/poi-reach` is an experiment for finding out where a performer's hands can go, and how the body
-opens to let them. It poses hands and spins simple flowers. It plays no patterns and changes nothing in the
-[Poi Performer lab](POI_PERFORMER_LAB.md), which shares its avatar, scene and limb solve.
+opens to let them. It poses hands and spins simple flowers. For saved patterns, the
+[Poi Performer lab](POI_PERFORMER_LAB.md) shares its avatar, scene, comfort scores and relaxed
+arm pose, and plans the chest and elbows across the whole loop.
 
 ## Planes
 
@@ -38,12 +39,13 @@ The angle limits are round-number estimates, not measured data. The mobility con
 
 The chest opens to the turn where both arms are easiest. Planted feet leave that to the hips and spine.
 Feet that can step carry the whole body round. Ties go to the turn nearest the current one, so this view
-depends on how you reached a pose. Pattern playback needs a whole-loop plan instead.
+depends on how you reached a pose. The performer plans playback separately so seeking always gives the same pose.
 
 ## Arms
 
 Arms are held relaxed. The elbow hangs, and the shoulder stays down unless the hand goes well overhead.
-Half the upper arm's twist is left out, so the sleeve does not wring. Mel playback keeps its own arm cues.
+The arm usually gives up half its twist. Near a half-turn it follows the elbow to avoid a sudden
+sleeve flip. Mel playback keeps its own arm cues.
 The elbow's direction is kept clear of the arm's own line, because an elbow that points along the arm whips
 round as the arm passes. In a relaxed wheel spin it stays within about 11 cm behind the shoulder.
 

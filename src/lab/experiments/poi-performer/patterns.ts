@@ -21,16 +21,16 @@ import {
   buildReelBeatGraph,
   DEFAULT_REEL_CONFIG
 } from "@/lab/experiments/mel-body-tracing/explorers/reelRules";
+import type { Cardinal } from "../qt-stall-graph/cardinals";
 import type { PatternEntry } from "@/patterns/types";
 import { applyPlaneSideTransitionOffsets } from "@/visualizer/planeSideDisplay";
 import { sides } from "./staging";
 import { findMeetings, wrapOrder } from "./stacking";
 
-export interface PerformerPattern {
+interface BeatPreset {
   id: string;
   name: string;
   graph: PoiBeatGraph;
-  saved: boolean;
 }
 
 /**
@@ -58,37 +58,73 @@ function cosmo(pair: CosmoPositionPair, offset: CosmoOffset = 4): PoiBeatGraph {
   return buildCosmoBeatGraph({ ...DEFAULT_COSMO_CONFIG, left: pair, right: pair, offset });
 }
 
-export function patterns(entries: readonly PatternEntry[]): PerformerPattern[] {
+export function beatPresets(): BeatPreset[] {
   return [
     {
       id: "reel",
       name: "Low reel",
-      graph: buildReelBeatGraph({ ...DEFAULT_REEL_CONFIG, offset: 2 }),
-      saved: false
+      graph: buildReelBeatGraph({ ...DEFAULT_REEL_CONFIG, offset: 2 })
     },
     ...COSMO_TIMINGS.map(([id, timing, offset]) => ({
       id: `low-${id}`,
       name: `Low cosmo, ${timing}`,
-      graph: cosmo(LOW, offset),
-      saved: false
+      graph: cosmo(LOW, offset)
     })),
     {
       id: "high",
       name: "High cosmo, open",
-      graph: cosmo({ a: "high-non-native", b: "high-back" }),
-      saved: false
+      graph: cosmo({ a: "high-non-native", b: "high-back" })
     },
     {
       id: "diagonal",
       name: "Upper diagonal cosmo, open",
-      graph: cosmo({ a: "low-non-native", b: "high-back" }),
+      graph: cosmo({ a: "low-non-native", b: "high-back" })
+    }
+  ];
+}
+
+function stallExample(id: string, name: string, left: Cardinal[], right: Cardinal[]) {
+  const source = {
+    kind: "stall-graph",
+    draft: { version: 1, beatCount: left.length, tracks: { left, right } }
+  } as const;
+  return { id, name, source, saved: false };
+}
+
+export function patterns(entries: readonly PatternEntry[]) {
+  return [
+    ...beatPresets().map(({ id, name, graph }) => ({
+      id,
+      name,
+      source: { kind: "beat-graph", graph } as const,
       saved: false
-    },
-    ...entries.flatMap(({ id, name, source }) =>
-      source.kind === "beat-graph"
-        ? [{ id: `saved:${id}`, name, graph: source.graph, saved: true }]
-        : []
-    )
+    })),
+    stallExample(
+      "wheel-flower",
+      "Wheel flower · split time",
+      ["B", "U", "F", "D"],
+      ["F", "D", "B", "U"]
+    ),
+    stallExample(
+      "three-planes",
+      "Three-plane stalls",
+      ["U", "R", "F", "D", "L", "B"],
+      ["D", "L", "B", "U", "R", "F"]
+    ),
+    stallExample(
+      "open-stalls",
+      "Three-plane stalls · open",
+      ["D", "L", "F", "U", "L", "B"],
+      ["U", "R", "B", "D", "R", "F"]
+    ),
+    stallExample(
+      "cross-stalls",
+      "Three-plane stalls · crossed",
+      ["D", "R", "F", "U", "R", "B"],
+      ["U", "L", "B", "D", "L", "F"]
+    ),
+    stallExample("wheel-wall", "Wheel and wall", ["B", "U", "F", "D"], ["L", "D", "R", "U"]),
+    ...entries.map(({ id, name, source }) => ({ id: `saved:${id}`, name, source, saved: true }))
   ];
 }
 

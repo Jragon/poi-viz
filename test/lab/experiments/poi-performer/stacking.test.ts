@@ -16,7 +16,7 @@ import {
   VALID_WRAP_PAIRS
 } from "@/lab/experiments/mel-body-tracing/explorers/wrapRules";
 import type { WrapOffset } from "@/lab/experiments/mel-body-tracing/explorers/wrapTypes";
-import { compileMotion, patterns } from "@/lab/experiments/poi-performer/patterns";
+import { compileMotion, beatPresets } from "@/lab/experiments/poi-performer/patterns";
 import { choreograph, sides, type Side } from "@/lab/experiments/poi-performer/staging";
 
 const HALF_BEAT = 0.5;
@@ -92,7 +92,7 @@ const wraps = directions.flatMap((direction) =>
   )
 );
 
-const menu = (id: string) => compileMotion(patterns([]).find((p) => p.id === id)!.graph);
+const menu = (id: string) => compileMotion(beatPresets().find((p) => p.id === id)!.graph);
 
 describe("who goes underneath", () => {
   it.each([...cosmos, ...wraps])("agrees with the rows: $name", ({ graph }) => {

@@ -10,6 +10,11 @@ const directions = {
   Angle: [4.4, 2.6, -6.2],
   Overhead: [0, 8, -0.001]
 } as const;
+export interface MotionBounds {
+  radius: number;
+  top: number;
+  bottom: number;
+}
 export type View = keyof typeof directions;
 
 export function createPoi(scene: T.Scene, color: number) {
@@ -74,11 +79,20 @@ export function createScene(canvas: HTMLCanvasElement, onOrbit: () => void) {
   scene.add(shadow);
   let disposed = false;
   let overhead = false;
+  let bounds: MotionBounds | undefined;
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    const span = Math.max(overhead ? 1.9 : 4.05, (2.65 * h) / w);
+    const diameter = bounds ? 2 * (bounds.radius + 0.16) : 2.65;
+    const height = bounds
+      ? overhead
+        ? diameter
+        : bounds.top - bounds.bottom + 0.48
+      : overhead
+        ? 1.9
+        : 4.05;
+    const span = Math.max(height, (diameter * h) / w);
     camera.top = span / 2;
     camera.bottom = -span / 2;
     camera.right = (span * w) / h / 2;
@@ -86,9 +100,12 @@ export function createScene(canvas: HTMLCanvasElement, onOrbit: () => void) {
     camera.updateProjectionMatrix();
     render();
   }
+  function centreY() {
+    return overhead ? 0 : bounds ? (bounds.top + bounds.bottom) / 2 : -0.63;
+  }
   function setView(view: View) {
     overhead = view === "Overhead";
-    controls.target.set(0, overhead ? 0 : -0.63, 0);
+    controls.target.set(0, centreY(), 0);
     camera.position.copy(controls.target).add(new T.Vector3(...directions[view]));
     camera.zoom = 1;
     controls.update();
@@ -101,6 +118,14 @@ export function createScene(canvas: HTMLCanvasElement, onOrbit: () => void) {
     camera,
     render,
     setView,
+    setBounds(next: MotionBounds | undefined) {
+      if (bounds === next) return;
+      bounds = next;
+      camera.position.y += centreY() - controls.target.y;
+      controls.target.y = centreY();
+      controls.update();
+      resize();
+    },
     async load() {
       const loader = new GLTFLoader().register((parser) => new VRMLoaderPlugin(parser));
       const asset = await loader.loadAsync(

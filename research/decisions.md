@@ -806,3 +806,45 @@ forward. How the body should open for them was a guess.
 
 Validation covers poi sides, arm clearance, left and right symmetry, chest direction, and both hands back being refused
 at normal mobility.
+
+## 2026-12-22: Plan authored and stall playback around shared plane intersections
+
+Mel's wraps need smoothed lanes and arrival order. That smoothing shrinks fast circles and rounds
+stalls. Solving each pose independently as in Reach can switch between equally good chest angles
+or flip a folded elbow. Use separate loop planning for authored and stall sources, with the same
+VRM, limb solve and player as Mel.
+
+- A hand changing planes could jump between centres, blend its path around the join, or share a
+  centre across the planes it visits. Use the intersection so shared cardinals meet exactly. This
+  trades some room for a large circle for an unmodified path at the join.
+- Keep a forward-facing frame independent of chest rotation. Use the engine phase directly. Ease
+  only the poi's side offset through a change. Default to outside on wheel, front on wall and above
+  on horizontal. Hiding a prop leaves the new choreography intact.
+- Plan chest angles and elbow directions around the seam using Reach's comfort and relaxed hold.
+  Prefer one scale for the entire pattern over flattening individual arcs. Feet stay planted.
+  Future steps or changes of facing belong outside this local pose solve.
+- Preserve Mel's wrap choreography and hand controls. No engine, saved format or registry migration.
+
+Validation covers the eleven pre-change Mel traces, actual VRM motion on the seeded authored
+library and two stall examples, shared cardinals in itai 3d, exact reversals, A/B, tether length,
+radius profiles, track periods and repeated seeks.
+
+## 2026-12-22 — Give three-plane transfers room to open
+
+This replaces the fixed-intersection choice above. Carrying wall depth all the way to the
+front stalled both grips together on itai 3d, reduced its scale to 63% and shortened back
+reaches on Three-plane stalls. Increasing the scale alone would lock out the arms. Moving
+individual frames away from collisions would introduce changes of speed near stalls.
+
+Keep each plane's normal coordinate fixed for the passage and move the centre within it.
+Carry entry height through horizontal runs, release wall depth towards front and back, and
+use the shoulder travel of opposing reaches. Accept changed intermediate grip geometry
+in mixed patterns to keep continuous transfers, full crossings and the source timing. Keep
+single-plane centres fixed and separate paired wall centres slightly. Open the chest with
+the back reach even when a square chest would be feasible. Guide the elbows forward over
+the ribs within the existing cyclic solve.
+
+Check itai 3d and five compiled stall examples against the skinned avatar at 120 Hz.
+Measure grip and forearm separation, elbow travel, reach and backward extension. Check
+both directions of opening and all three plane joins. The saved sources, engine, camera
+frame and Mel choreography are unchanged.
