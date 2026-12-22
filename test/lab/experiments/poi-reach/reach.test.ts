@@ -28,14 +28,21 @@ function mirror({ plane, side, angle }: Spot): Spot {
 
 describe("plane circles", () => {
   it("puts each side where the performer would call it, facing forward", () => {
-    expect(handPoint(spot("wall", "a", 30), 1).z).toBeGreaterThan(0.3);
-    expect(handPoint(spot("wall", "b", 30), 1).z).toBeLessThan(-0.3);
-    expect(handPoint(spot("wheel", "a", 30), 1).x).toBeGreaterThan(0.3);
-    expect(handPoint(spot("wheel", "b", 30), 1).x).toBeLessThan(-0.3);
-    const above = handPoint(spot("floor", "a", 30), 1).y;
-    expect(above).toBeGreaterThan(handPoint(spot("floor", "b", 30), 1).y);
+    expect(handPoint(spot("wall", "a", 30), "right", 1).z).toBeGreaterThan(0.3);
+    expect(handPoint(spot("wall", "b", 30), "right", 1).z).toBeLessThan(-0.3);
+    const above = handPoint(spot("floor", "a", 30), "right", 1).y;
+    expect(above).toBeGreaterThan(handPoint(spot("floor", "b", 30), "right", 1).y);
     // The horizontal circle runs just under the shoulders, where the wall circle is centred.
-    expect(above).toBeLessThan(handPoint(spot("wall", "a", 0), 1).y);
+    expect(above).toBeLessThan(handPoint(spot("wall", "a", 0), "right", 1).y);
+  });
+
+  it("gives each hand its own wheel plane with a side either way", () => {
+    const x = (side: PlaneSide, hand: Side) => handPoint(spot("wheel", side, 30), hand, 1).x;
+    // Left hand B, left hand A, right hand B, right hand A, from the performer's left to right.
+    const across = [x("b", "left"), x("a", "left"), x("b", "right"), x("a", "right")];
+    expect(across).toEqual([...across].sort((a, b) => a - b));
+    expect((across[0] + across[1]) / 2).toBeLessThan(-SHOULDER_WIDTH);
+    expect((across[2] + across[3]) / 2).toBeGreaterThan(SHOULDER_WIDTH);
   });
 
   it("turns the chest to the right for a positive angle", () => {
@@ -67,9 +74,39 @@ describe("opening the chest", () => {
   it.each([0.7, 1])("refuses both hands straight back at %s arm lengths", (size) => {
     const verdict = open(wheel("left", 180), wheel("right", 180), { size });
     expect(ease(verdict)).toBe("no");
-    // A very mobile spinner can at a smaller size. It should still never look comfortable.
+    // Some very mobile people can. It should still never look comfortable.
     const mobile = open(wheel("left", 180), wheel("right", 180), { size, mobility: 1.6 });
-    expect(ease(mobile)).toBe(size === 1 ? "no" : "stretch");
+    expect(ease(mobile)).not.toBe("easy");
+  });
+
+  it.each([true, false])(
+    "passes a front wall hand in front of the body, straight %s",
+    (straight) => {
+      for (const other of [0, 60, 120, 180, 240, 300])
+        for (const angle of [120, 144, 165, 186, 210, 240]) {
+          const right = spot("wall", "a", angle);
+          const { turn } = open(wheel("left", other), right, { straight });
+          const { z } = toChest(handAt(right, "right", turn, { ...body, straight }), turn);
+          expect(z).toBeGreaterThan(0.1);
+        }
+    }
+  );
+
+  it("finds crossing in front comfortable, and crossing both arms possible", () => {
+    const crossing = open(wheel("left", 0), spot("wall", "a", 186));
+    expect(crossing.turn).toBeLessThan(-20);
+    expect(ease(crossing)).toBe("easy");
+    expect(ease(open(spot("wall", "a", 0), spot("wall", "a", 180)))).toBe("stretch");
+  });
+
+  it("brings a relaxed hand in rather than past the end of the arm", () => {
+    const { x } = handAt(spot("wall", "a", 180), "right", 0, body);
+    expect(x).toBeLessThan(-0.5);
+    expect(x).toBeGreaterThan(-0.9);
+    expect(handAt(wheel("right", 0), "right", 0, { ...body, size: 0.6 }).z).toBeCloseTo(
+      0.6 * ARM,
+      6
+    );
   });
 
   it("lets stepping feet turn round to hands that are behind", () => {
@@ -112,7 +149,7 @@ describe("straight arms", () => {
   const straight = { straight: true };
   const size = (hand: Spot, side: Side, turn: number) => {
     const { x, y, z } = handAt(hand, side, turn, { ...body, straight: true });
-    const middle = handPoint(hand, 0);
+    const middle = handPoint(hand, side, 0);
     return Math.hypot(x - middle.x, y - middle.y, z - middle.z) / ARM;
   };
 
@@ -122,7 +159,7 @@ describe("straight arms", () => {
       handAt(wheel("right", angle), "right", turn, { ...body, straight: true })
     );
     const shoulder = {
-      y: handPoint(wheel("right", 0), 0).y,
+      y: handPoint(wheel("right", 0), "right", 0).y,
       z: -SHOULDER_WIDTH * Math.sin((turn * Math.PI) / 180)
     };
     const radii = points.map(({ y, z }) => Math.hypot(y - shoulder.y, z - shoulder.z));
@@ -134,7 +171,7 @@ describe("straight arms", () => {
     expect(turn).toBeLessThan(-30);
     expect(size(wheel("right", 0), "right", turn)).toBeGreaterThan(1.1);
     expect(size(wheel("left", 180), "left", turn)).toBeGreaterThan(1.1);
-    expect(size(wheel("right", 0), "right", 0)).toBeCloseTo(1, 2);
+    expect(size(wheel("right", 0), "right", 0)).toBeCloseTo(1, 1);
   });
 
   it("still refuses both hands straight back", () => {

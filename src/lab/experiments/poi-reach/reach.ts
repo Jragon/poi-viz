@@ -12,7 +12,10 @@ import { sideSign, sides, smoothstep, type ArmHold, type Side } from "../poi-per
 
 export interface Spot {
   readonly plane: PlaneId;
-  /** Wall: A in front, B behind. Floor: A above, B below. Wheel: A right of the body, B left. */
+  /**
+   * Wall: A in front of the body, B behind it. Floor: A above the plane, B below it. Wheel: each hand
+   * has its own plane at its shoulder, A to the right of that plane and B to the left.
+   */
   readonly side: PlaneSide;
   /** Degrees round the circle. Wall and floor start at the right, wheel starts at the front. */
   readonly angle: number;
@@ -20,7 +23,7 @@ export interface Spot {
 export type Hands = Readonly<Record<Side, Spot>>;
 
 export interface Body {
-  /** Circle radius in arm lengths. */
+  /** Largest circle radius in arm lengths. A hand comes in closer where the arm runs out. */
   readonly size: number;
   /** Multiplies every joint limit. 1 is typical. */
   readonly mobility: number;
@@ -36,7 +39,9 @@ export const ARM = 1.128;
 const SHOULDER_HEIGHT = 0.15;
 /** Shoulder joint, out from the centre of the chest. */
 export const SHOULDER_WIDTH = 0.37;
-const offsets: Record<PlaneId, number> = { wall: 0.4, wheel: 0.42, floor: 0.1 };
+/** Each hand's wheel plane, out from the centre. Its inner side still clears the hip. */
+const WHEEL_PLANE = 0.52;
+const offsets: Record<PlaneId, number> = { wall: 0.4, wheel: 0.1, floor: 0.1 };
 /** Roughly nipple height, just under the shoulders. */
 const CHEST_HEIGHT = SHOULDER_HEIGHT - 0.12;
 
@@ -46,7 +51,7 @@ const rad = Math.PI / 180;
 const shoulderRise = (up: number) => 0.1 * smoothstep(up, 0.3, 1);
 const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
 
-export function handPoint({ plane, side, angle }: Spot, size: number): Vec3 {
+export function handPoint({ plane, side, angle }: Spot, hand: Side, size: number): Vec3 {
   const r = size * ARM;
   const { x, y, z } = embedPlanePoint(plane, {
     x: r * Math.cos(angle * rad),
@@ -54,7 +59,7 @@ export function handPoint({ plane, side, angle }: Spot, size: number): Vec3 {
   });
   const offset = getPlaneSideOffset(side) * offsets[plane];
   return {
-    x: x + (plane === "wheel" ? offset : 0),
+    x: x + (plane === "wheel" ? sideSign(hand) * WHEEL_PLANE + offset : 0),
     y: y + (plane === "floor" ? CHEST_HEIGHT + offset : SHOULDER_HEIGHT),
     z: z + (plane === "wall" ? offset : 0)
   };
@@ -67,14 +72,14 @@ export function toChest({ x, y, z }: Vec3, turn: number): Vec3 {
   return { x: x * cos - z * sin, y, z: x * sin + z * cos };
 }
 
-/**
- * Where a hand is with the chest turned this far. A straight arm keeps the hand's plane and angle, and
- * pushes it out from the centre until the arm runs out.
- */
-export function handAt(spot: Spot, side: Side, turn: number, body: Body): Vec3 {
-  if (!body.straight) return handPoint(spot, body.size);
-  const centre = handPoint(spot, 0);
-  const edge = handPoint(spot, 1 / ARM);
+/** A relaxed arm stops a little short of locked. */
+const SOFT = 0.97;
+
+/** How far out from the centre of its circle a hand gets, in arm lengths, keeping its plane and angle. */
+function radiusAt(spot: Spot, side: Side, turn: number, { size, straight }: Body): number {
+  const arm = straight ? ARM : SOFT * ARM;
+  const centre = handPoint(spot, side, 0);
+  const edge = handPoint(spot, side, 1 / ARM);
   const way = { x: edge.x - centre.x, y: edge.y - centre.y, z: edge.z - centre.z };
   // The shoulder joint, turned with the chest.
   const across = sideSign(side) * SHOULDER_WIDTH;
@@ -84,16 +89,23 @@ export function handAt(spot: Spot, side: Side, turn: number, body: Body): Vec3 {
     z: centre.z + across * Math.sin(turn * rad)
   };
   const along = from.x * way.x + from.y * way.y + from.z * way.z;
-  const gap = from.x ** 2 + from.y ** 2 + from.z ** 2 - ARM ** 2;
-  const radius = -along + Math.sqrt(Math.max(0, along ** 2 - gap));
-  return handPoint(spot, radius / ARM);
+  const gap = from.x ** 2 + from.y ** 2 + from.z ** 2 - arm ** 2;
+  const furthest = (-along + Math.sqrt(Math.max(0, along ** 2 - gap))) / ARM;
+  return straight ? furthest : Math.min(size, furthest);
 }
+
+/**
+ * Where a hand is with the chest turned this far. A straight arm pushes out until it runs out. A
+ * relaxed one stops at the circle, or sooner if it cannot get there.
+ */
+export const handAt = (spot: Spot, side: Side, turn: number, body: Body): Vec3 =>
+  handPoint(spot, side, radiusAt(spot, side, turn, body));
 const handsAt = (hands: Hands, turn: number, body: Body) => ({
   left: handAt(hands.left, "left", turn, body),
   right: handAt(hands.right, "right", turn, body)
 });
 
-export type Problem = "reach" | "behind" | "across" | "twist";
+export type Problem = "behind" | "across" | "front" | "back" | "twist";
 export interface Strain {
   /** 0 or less is easy, 1 is the limit. */
   readonly amount: number;
@@ -118,8 +130,6 @@ export function armStrain(point: Vec3, side: Side, turn: number, mobility: numbe
   const across = Math.asin(-out / distance) / rad;
   const crossingBack = smoothstep(behind, 0, 30);
   const strains: Strain[] = [
-    // The shoulder gives a few centimetres. Beyond that the hand simply stops short.
-    { problem: "reach", amount: past(reach, 0.98, 1.05) },
     {
       problem: "behind",
       amount: past(
@@ -133,12 +143,28 @@ export function armStrain(point: Vec3, side: Side, turn: number, mobility: numbe
       // An arm that is already behind the body can hardly cross it as well.
       amount: past(
         across,
-        lerp(25, 0, crossingBack) * mobility + bend,
-        lerp(50, 18, crossingBack) * mobility + bend
+        lerp(35, 0, crossingBack) * mobility + bend,
+        lerp(70, 18, crossingBack) * mobility + bend
       )
     }
   ];
   return strains.reduce((worst, next) => (next.amount > worst.amount ? next : worst));
+}
+
+/**
+ * A wall hand stays on its own side of the body: A crosses the chest, B crosses the back. An arm out
+ * to its own side may open past the chest, since the body is not in the way.
+ */
+function wallStrain(spot: Spot, point: Vec3, side: Side, turn: number): Strain | null {
+  if (spot.plane !== "wall") return null;
+  const local = toChest(point, turn);
+  const out = sideSign(side) * local.x - SHOULDER_WIDTH;
+  const clear = getPlaneSideOffset(spot.side) * local.z;
+  const crossing = smoothstep(-out, -0.4, 0);
+  return {
+    problem: spot.side === "a" ? "front" : "back",
+    amount: crossing * past(clear, 0.3, 0.1)
+  };
 }
 
 /** Planted feet leave the turn to the hips and spine. */
@@ -160,8 +186,10 @@ export function judge(hands: Hands, turn: number, body: Body): Verdict {
   const points = handsAt(hands, turn, body);
   let worst: Verdict = { ...twistStrain(turn, body), turn, side: null };
   for (const side of sides) {
-    const strain = armStrain(points[side], side, turn, body.mobility);
-    if (strain.amount > worst.amount) worst = { ...strain, turn, side };
+    const arm = armStrain(points[side], side, turn, body.mobility);
+    const wall = wallStrain(hands[side], points[side], side, turn);
+    for (const strain of wall ? [arm, wall] : [arm])
+      if (strain.amount > worst.amount) worst = { ...strain, turn, side };
   }
   return worst;
 }
@@ -181,6 +209,10 @@ export function openChest(hands: Hands, body: Body, near = 0): Verdict {
     for (const side of sides) {
       const { amount } = armStrain(points[side], side, turn, body.mobility);
       total += Math.max(0, amount + 0.4) ** 2;
+      // Going round the wrong side of the body is never worth it, however easy the shoulder finds it.
+      total += 8 * Math.max(0, wallStrain(hands[side], points[side], side, turn)?.amount ?? 0) ** 2;
+      // Open towards a circle that the arm cannot quite get out to.
+      if (!body.straight) total += 1.5 * (body.size - radiusAt(hands[side], side, turn, body)) ** 2;
     }
     return total;
   }
@@ -221,8 +253,8 @@ export type Ease = "easy" | "stretch" | "no";
 export const ease = ({ amount }: Strain): Ease =>
   amount < 0.4 ? "easy" : amount < 1 ? "stretch" : "no";
 
-/** Every circle a hand could be on, with the sides it is currently using. */
-export function circlesFor(wall: PlaneSide, floor: PlaneSide): Omit<Spot, "angle">[] {
+/** Every circle a hand could be on: its current side of the wall and floor, and both sides of its wheel. */
+export function circlesFor({ wall, floor }: Record<PlaneId, PlaneSide>): Omit<Spot, "angle">[] {
   return [
     { plane: "wall", side: wall },
     { plane: "floor", side: floor },

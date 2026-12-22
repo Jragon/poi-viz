@@ -734,10 +734,13 @@ forward. How the body should open for them was a guess.
 - Options were to build body turning straight into pattern playback, to copy one reference flower, or to
   first build a hand-posing view. Building first would tune several patterns against an untested body
   model. One reference would not show the poses that fail, such as both hands straight back.
-- Add the separate Poi Reach lab. It has wall, horizontal, right wheel and left wheel circles, draggable
-  hands, and a chest that opens to wherever both arms are easiest.
-- Planes are named from the performer facing forward, never from the camera. Wall A is in front, horizontal
-  A is above, and wheel A is the right of the body, matching the engine's plane normals.
+- Add the separate Poi Reach lab. It has wall, horizontal and wheel circles, draggable hands, and a chest that opens to wherever both arms are easiest.
+- Planes are named from the performer facing forward, never from the camera. Wall A is in front and horizontal
+  A is above. Each hand has its own wheel plane at its shoulder, with A on the right of that plane and B on
+  the left. That makes four wheel circles.
+- A hand on wall A crosses in front of the chest and a hand on wall B crosses behind the back. The chest may
+  not turn to put it on the other side, even when that is easier for the shoulder.
+- A relaxed hand comes in where the arm runs out, instead of the pose being refused.
 - Joint limits are estimates with a mobility control. They stay in the lab until tried by hand.
 - Hold arms relaxed, with elbows and shoulders down, and offer fully straight arms. Straight arms set their
   own circle size, because one fixed circle cannot keep both arms straight while the chest opens.

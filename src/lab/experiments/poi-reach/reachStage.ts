@@ -25,7 +25,7 @@ export interface ReachState {
   readonly body: Body;
   /** A fixed chest turn in degrees, or null to let the chest open by itself. */
   readonly turn: number | null;
-  /** Which side of the wall and horizontal planes the active hand uses. */
+  /** The circles the active hand can move to. */
   readonly circles: ReturnType<typeof circlesFor>;
 }
 
@@ -64,15 +64,10 @@ function createLabel(text: string) {
   return label;
 }
 /** Where each name sits on its circle, picked so that no two meet. */
-const LABEL_ANGLE = { wall: 45, floor: 320, wheel: 125 } as const;
+const labelAngle = ({ plane, side }: Omit<Spot, "angle">) =>
+  plane === "wall" ? 45 : plane === "floor" ? 320 : side === "a" ? 125 : 60;
 const labelText = ({ plane, side }: Omit<Spot, "angle">) =>
-  plane === "wheel"
-    ? side === "a"
-      ? "Right wheel"
-      : "Left wheel"
-    : plane === "wall"
-      ? "Wall"
-      : "Horizontal";
+  plane === "wheel" ? `Wheel ${side.toUpperCase()}` : plane === "wall" ? "Wall" : "Horizontal";
 
 /** A closed curve that keeps one tube ring per sample, so each colour stays at its own spot. */
 class SampledLoop extends T.CatmullRomCurve3 {
@@ -130,7 +125,7 @@ export function createReachStage(
   const handles = { left: createHandle("left"), right: createHandle("right") };
 
   const labels = Object.fromEntries(
-    ["Wall", "Horizontal", "Right wheel", "Left wheel"].map((text) => {
+    ["Wall", "Horizontal", "Wheel A", "Wheel B"].map((text) => {
       const label = createLabel(text);
       scene.add(label);
       return [text, label];
@@ -168,11 +163,11 @@ export function createReachStage(
   }
 
   /**
-   * Draws the circles for the chest as it is now. A straight arm swings round its own shoulder, so
-   * its circles move with the chest but stay round.
+   * Draws where the hands can really go with the chest as it is now. A straight arm's circles move with
+   * its shoulder. A relaxed arm's circles flatten where the arm runs out.
    */
   function drawRings({ hands, active, body, circles }: ReachState) {
-    if (ringTurn !== null && (!body.straight || Math.abs(ringTurn - turn) < 0.1)) return;
+    if (ringTurn !== null && Math.abs(ringTurn - turn) < 0.1) return;
     ringTurn = turn;
     for (const child of [...rings.children] as T.Mesh[]) {
       child.geometry.dispose();
@@ -192,9 +187,9 @@ export function createReachStage(
     );
     circles.forEach((circle, c) => {
       const at = (angle: number) => toScene(handAt({ ...circle, angle }, active, turn, body));
-      const middle = toScene(handPoint({ ...circle, angle: 0 }, 0));
+      const middle = toScene(handPoint({ ...circle, angle: 0 }, active, 0));
       labels[labelText(circle)].position
-        .copy(at(LABEL_ANGLE[circle.plane]))
+        .copy(at(labelAngle(circle)))
         .sub(middle)
         .multiplyScalar(1.09)
         .add(middle);
@@ -319,7 +314,10 @@ export function createReachStage(
         const { x, y } = onScreen(point);
         // Circles overlap on screen. Prefer to carry on from where the hand already is.
         const jump = Math.hypot(point.x - here.x, point.y - here.y, point.z - here.z);
-        const cost = Math.hypot(x - at.x, y - at.y) + 45 * jump;
+        // A hand's two wheel circles run close together, so swapping circles takes a clear move.
+        const { plane, side } = state.hands[dragging];
+        const swap = circle.plane === plane && circle.side === side ? 0 : 12;
+        const cost = Math.hypot(x - at.x, y - at.y) + 45 * jump + swap;
         if (!best || cost < best.cost) best = { cost, spot };
       }
     }

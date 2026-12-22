@@ -10,7 +10,7 @@ const views = ["Angle", "Front", "Side", "Rear", "Overhead"] as const satisfies 
 const planes: readonly { id: PlaneId; label: string; sides: Record<PlaneSide, string> }[] = [
   { id: "wall", label: "Wall", sides: { a: "in front", b: "behind" } },
   { id: "floor", label: "Horizontal", sides: { a: "above", b: "below" } },
-  { id: "wheel", label: "Wheel", sides: { a: "right", b: "left" } }
+  { id: "wheel", label: "Wheel", sides: { a: "right side", b: "left side" } }
 ];
 const spot = (plane: PlaneId, side: PlaneSide, angle: number): Spot => ({ plane, side, angle });
 const presets: readonly { name: string; left: Spot; right: Spot }[] = [
@@ -19,15 +19,17 @@ const presets: readonly { name: string; left: Spot; right: Spot }[] = [
   { name: "Open right", left: spot("wheel", "b", 0), right: spot("wheel", "a", 180) },
   { name: "Both back", left: spot("wheel", "b", 180), right: spot("wheel", "a", 180) },
   { name: "Arms out", left: spot("wall", "a", 180), right: spot("wall", "a", 0) },
-  { name: "Both to the right", left: spot("wall", "a", 0), right: spot("wall", "a", 0) }
+  { name: "Both to the right", left: spot("wall", "a", 0), right: spot("wall", "a", 0) },
+  { name: "Right crosses", left: spot("wheel", "b", 0), right: spot("wall", "a", 180) },
+  { name: "Both cross", left: spot("wall", "a", 0), right: spot("wall", "a", 180) }
 ];
 
 const canvas = ref<HTMLCanvasElement>();
 const hands = reactive<Record<Side, Spot>>({ left: presets[1].left, right: presets[1].right });
-// Each hand remembers which side of the wall and horizontal planes it uses.
-const planeSides = reactive<Record<Side, { wall: PlaneSide; floor: PlaneSide }>>({
-  left: { wall: "a", floor: "a" },
-  right: { wall: "a", floor: "a" }
+// Each hand remembers which side of each plane it uses. Wheels start on the outside of the arm.
+const planeSides = reactive<Record<Side, Record<PlaneId, PlaneSide>>>({
+  left: { wall: "a", floor: "a", wheel: "b" },
+  right: { wall: "a", floor: "a", wheel: "a" }
 });
 const active = ref<Side>("right");
 const size = ref(1);
@@ -53,16 +55,11 @@ let last: number | undefined;
 
 function place(side: Side, next: Spot) {
   hands[side] = next;
-  if (next.plane !== "wheel") planeSides[side][next.plane] = next.side;
+  planeSides[side][next.plane] = next.side;
 }
 function setPlane(plane: PlaneId) {
   const side = active.value;
-  const own: PlaneSide = side === "right" ? "a" : "b";
-  place(side, {
-    ...current.value,
-    plane,
-    side: plane === "wheel" ? own : planeSides[side][plane]
-  });
+  place(side, { ...current.value, plane, side: planeSides[side][plane] });
 }
 function usePreset({ left, right }: (typeof presets)[number]) {
   playing.value = false;
@@ -75,7 +72,7 @@ const state = computed(() => ({
   active: active.value,
   body: { size: size.value, mobility: mobility.value, step: step.value, straight: straight.value },
   turn: auto.value ? null : turn.value,
-  circles: circlesFor(planeSides[active.value].wall, planeSides[active.value].floor)
+  circles: circlesFor(planeSides[active.value])
 }));
 function show(next: typeof state.value) {
   if (!stage) return;
@@ -125,9 +122,10 @@ const reason = computed(() => {
   if (feel.value === "easy") return opened;
   const arm = `The ${v.side} hand`;
   const why = {
-    reach: `${arm} is further than the arm is long.`,
     behind: `${arm} is too far behind the chest.`,
     across: `${arm} is too far across the body.`,
+    front: `${arm} has to pass in front of the body.`,
+    back: `${arm} has to pass behind the body.`,
     twist: "The hips and spine are twisting hard. Try letting the feet step."
   }[v.problem];
   return `${why} ${opened}`;
@@ -255,7 +253,9 @@ onBeforeUnmount(() => {
         <label>
           <span
             >Circle size
-            <output>{{ straight ? "set by the arms" : `${size.toFixed(2)} arms` }}</output></span
+            <output>{{
+              straight ? "set by the arms" : `up to ${size.toFixed(2)} arms`
+            }}</output></span
           >
           <input
             v-model.number="size"
