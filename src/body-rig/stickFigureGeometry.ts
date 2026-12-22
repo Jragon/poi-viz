@@ -334,6 +334,8 @@ const ELBOW_POLE_FORWARD_BLEND_END = 0.85;
 const ELBOW_POLE_OVERHEAD_BLEND_START = 0.55;
 const ELBOW_POLE_OVERHEAD_BLEND_END = 0.9;
 const ELBOW_POLE_OVERHEAD_OUTWARD_WEIGHT = 0.35;
+const ELBOW_RELAXED_REACH_BLEND_START = 0.45;
+const ELBOW_RELAXED_REACH_BLEND_END = 0.8;
 
 function add(a: Vec2, b: Vec2): Vec2 {
   return { x: a.x + b.x, y: a.y + b.y };
@@ -851,12 +853,36 @@ function getWorldElbowPole(input: WorldStickArmInput, direction: Vec3): Vec3 {
   );
   const blendedForwardDot = dot3(blendedPole, input.torsoForward);
   const forwardPoleDot = dot3(stableForwardPole, input.torsoForward);
+  // Relax the forward-facing correction over the same range as the forward
+  // reference loses usability. A hard cutoff here rotates a folded elbow
+  // abruptly even when its hand target moves continuously.
   const forwardSafePole =
-    blendedForwardDot < 0 && forwardPoleDot > ELBOW_POLE_FORWARD_BLEND_START
-      ? add3(blendedPole, scale3(stableForwardPole, -blendedForwardDot / forwardPoleDot))
+    blendedForwardDot < 0 && forwardPoleDot > 0
+      ? add3(
+          blendedPole,
+          scale3(
+            stableForwardPole,
+            (-blendedForwardDot / forwardPoleDot) * (1 - forwardDegeneracyWeight)
+          )
+        )
       : blendedPole;
 
-  return normalize3OrFallback(forwardSafePole, stableForwardPole);
+  // Compact reaches leave a large elbow circle. Keep that elbow near a
+  // body-relative rest direction rather than swiveling between forward and
+  // outward poles as the hand crosses shoulder height or changes depth.
+  const reachRatio =
+    length3(subtract3(input.handTarget, input.shoulder)) /
+    (input.upperArmLength + input.forearmLength);
+  const relaxedWeight =
+    1 - smoothstep(ELBOW_RELAXED_REACH_BLEND_START, ELBOW_RELAXED_REACH_BLEND_END, reachRatio);
+  const relaxedReference = add3(add3(outward, scale3(worldUp, -1)), input.torsoForward);
+  // Project before blending and retain its magnitude: a nearly parallel
+  // rest reference should lose influence, not amplify a tiny direction.
+  const relaxedPole = reject3(relaxedReference, direction);
+  return normalize3OrFallback(
+    add3(scale3(forwardSafePole, 1 - relaxedWeight), scale3(relaxedPole, relaxedWeight)),
+    stableForwardPole
+  );
 }
 
 export function solveWorldStickArm(input: WorldStickArmInput): WorldStickArmResult {

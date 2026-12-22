@@ -359,7 +359,7 @@ describe("solveWorldStickArm", () => {
     expect(Math.sign(aboveHorizontal.elbow.y)).toBe(Math.sign(aboveHorizontal.handTarget.y));
   });
 
-  it("keeps a yawed full-body horizontal crossing forward instead of snapping backward", () => {
+  it("keeps a yawed compact horizontal crossing relaxed and forward without snapping", () => {
     const config = buildBodyRigConfigFromArmReach(1.25);
     const canonicalWallCircle = computeCanonicalWallOverlapCircle({
       root: {
@@ -393,11 +393,39 @@ describe("solveWorldStickArm", () => {
     const above = solveAtY(0.01);
 
     for (const solve of [below, horizontal, above]) {
-      expect(dot3(solve.rightArm.elbowPole, solve.shoulders.torsoForward)).toBeGreaterThan(0.95);
-      expect(Math.abs(dot3(solve.rightArm.elbowPole, solve.shoulders.worldUp))).toBeLessThan(0.05);
+      expect(dot3(solve.rightArm.elbowPole, solve.shoulders.torsoForward)).toBeGreaterThan(0.5);
+      expect(dot3(solve.rightArm.elbowPole, solve.shoulders.worldUp)).toBeLessThan(-0.2);
     }
+    expect(dot3(below.rightArm.elbowPole, horizontal.rightArm.elbowPole)).toBeGreaterThan(0.99);
+    expect(dot3(horizontal.rightArm.elbowPole, above.rightArm.elbowPole)).toBeGreaterThan(0.99);
     expect(horizontal.rightArm.elbow.z).toBeGreaterThan(0);
   });
+
+  it.each(["left", "right"] as const)(
+    "rests the %s compact elbow below and outside its shoulder on either depth side",
+    (armSide) => {
+      const sideSign = armSide === "left" ? -1 : 1;
+      for (const depth of [-20, 0, 20]) {
+        const input = {
+          shoulder: { x: 0, y: 0, z: 0 },
+          handTarget: { x: sideSign * 10, y: 0, z: depth },
+          upperArmLength: 70,
+          forearmLength: 70,
+          armSide,
+          torsoRight: { x: 1, y: 0, z: 0 },
+          torsoForward: { x: 0, y: 0, z: 1 },
+          worldUp: { x: 0, y: 1, z: 0 }
+        };
+        const arm = solveWorldStickArm(input);
+        expect(arm.elbow.y).toBeLessThan(-30);
+        expect(sideSign * arm.elbow.x).toBeGreaterThan(0);
+        expect(arm.hand).toEqual(arm.handTarget);
+        expect(distance3(arm.shoulder, arm.elbow)).toBeCloseTo(70, 9);
+        expect(distance3(arm.elbow, arm.hand)).toBeCloseTo(70, 9);
+        expect(solveWorldStickArm(input)).toEqual(arm);
+      }
+    }
+  );
 
   it("clamps unreachable world targets deterministically", () => {
     const result = solveWorldStickArm({
@@ -441,6 +469,44 @@ describe("solveWorldStickArm", () => {
       expect(continuity).toBeGreaterThan(0.98);
     }
   });
+
+  it.each(["left", "right"] as const)(
+    "keeps the %s elbow continuous across the forward-correction threshold",
+    (armSide) => {
+      for (const depthSign of [-1, 1]) {
+        for (const heightSign of [-1, 1]) {
+          const samples = [0.2 - 1e-6, 0.2, 0.2 + 1e-6].map((usability) => {
+            const input = {
+              shoulder: { x: 0, y: 0, z: 0 },
+              handTarget: {
+                x: (armSide === "left" ? -1 : 1) * 0.16 * 90,
+                y: heightSign * Math.sqrt(usability ** 2 - 0.16 ** 2) * 90,
+                z: depthSign * Math.sqrt(1 - usability ** 2) * 90
+              },
+              upperArmLength: 70,
+              forearmLength: 70,
+              armSide,
+              torsoRight: { x: 1, y: 0, z: 0 },
+              torsoForward: { x: 0, y: 0, z: 1 },
+              worldUp: { x: 0, y: 1, z: 0 }
+            };
+            const result = solveWorldStickArm(input);
+            expect(solveWorldStickArm(input)).toEqual(result);
+            expect(distance3(result.shoulder, result.elbow)).toBeCloseTo(70, 9);
+            expect(distance3(result.elbow, result.hand)).toBeCloseTo(70, 9);
+            return result;
+          });
+
+          for (let index = 1; index < samples.length; index += 1) {
+            expect(dot3(samples[index - 1].elbowPole, samples[index].elbowPole)).toBeGreaterThan(
+              0.999999
+            );
+            expect(distance3(samples[index - 1].elbow, samples[index].elbow)).toBeLessThan(0.001);
+          }
+        }
+      }
+    }
+  );
 
   it("keeps overhead elbow poles continuous while a hand crosses the center line", () => {
     const samples = Array.from({ length: 17 }, (_, index) =>

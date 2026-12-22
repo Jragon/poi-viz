@@ -658,6 +658,59 @@ Validation requires direct and multi-edge projection fixtures, one body-turn eve
 route boundary, Mel-resolved hand points on every playback node, table/playback synchronization,
 unchanged endpoint compatibility, live visual inspection, and the normal repository quality gates.
 
+## 2026-10-13: Folded Elbow Forward Correction Fades Continuously
+
+The body-tracing explorer's high-native / low-native vertical wrap exposed a discontinuity in the
+world arm solver. The forward-facing correction switched off when the projected forward pole's
+usability crossed 0.2. At 120 samples per second, the elbow jumped 0.40 world units while its hand
+moved 0.007 world units; smaller time steps did not reduce that jump.
+
+- Fade the correction over the existing forward-reference usability blend range (0.2–0.85), using
+  the same smoothstep weight as the forward/outward pole blend.
+- Retain the analytic arm solve, exact reachable hand placement, arm lengths, and deterministic
+  fixed-pose evaluation. The change belongs to the body-rig layer and applies to its shared consumers.
+- Playback filtering would introduce history dependence; changing the compiled hand path would
+  change the wrap. Neither is needed to repair this orientation threshold.
+- No public API or authored-data migration is required. Fixed elbow poses within the correction's
+  transition range intentionally change.
+
+Validation covers both arms on either side of the threshold, front and back depth, above and below
+shoulder height, repeatable fixed solves, and exact segment lengths. Explorer regression samples
+native and non-native vertical wraps plus high-native / low-non-native diagonal wraps through two
+cycles at 120 and 240 samples per second. Maximum elbow steps must remain bounded and decrease with
+finer sampling; reachable targets and cycle closure must remain exact. Normal repository quality
+gates also apply.
+
+## 2026-10-14: Compact Arms Prefer a Body-Relative Rest Direction
+
+Removing the vertical-wrap elbow discontinuity did not remove its excessive swivel. With the first
+fix, the native wrap still reached about 17.9 world units/s in elbow speed and 1,734 world units/s²
+in sampled acceleration at 240 Hz. Continuity alone was an insufficient display-quality criterion.
+
+- Compact reaches use `outward - worldUp + torsoForward` as a preferred elbow rest direction,
+  projected onto the exact two-bone elbow circle's plane. This is a display heuristic, not a claim
+  that the rig enforces anatomical joint limits.
+- The rest preference is full below 45% of total arm reach and fades with smoothstep to zero at 80%.
+  Keep the projected reference's magnitude when blending; normalizing a nearly degenerate reference
+  before blending would amplify its influence. Retain the existing extended-arm policy and fallback.
+- Prefer this stateless pose policy over trajectory planning or full anatomical constraints for this
+  iteration. It has no new runtime state, preserves scrubbing and fixed-pose determinism, and leaves
+  compiled hand paths unchanged. A static reference cannot guarantee natural motion for all targets;
+  sequence-level elbow planning remains a separate option if specific paths still require it.
+- Compact horizontal poses intentionally permit a downward elbow pole instead of requiring nearly
+  pure forward depth. Existing extension, overhead, mirroring, and length invariants remain covered.
+- There is no public API or authored-data migration. Shared body-rig consumers inherit the revised
+  compact poses. Built-in engine motion is unchanged.
+
+Validation adds compact rest-position assertions, deterministic exact solves, and sampled speed and
+acceleration regressions for both arms over native/non-native vertical and diagonal wrap cycles.
+At the default explorer tempo, tested paths must stay below 10 world units/s and 400 world units/s²
+at 120 and 240 Hz, retaining exact lengths, reachable hand targets, cycle closure, and sample-step
+convergence. These thresholds are regression limits, not physiological limits. Shoulder-policy
+transitions can still produce acceleration corners at finer sampling; this change does not impose
+a globally smooth shoulder model. The native wrap now measures about 8.7 world units/s and 349 world
+units/s² at 240 Hz. Full repository gates and browser pose inspection are required.
+
 ## 2026-12-22: Poi Performer Stages Hands Around The Body
 
 The performer lab first drove an avatar straight from compiled hand targets. Both hands share flat

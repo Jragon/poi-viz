@@ -191,7 +191,10 @@ removing those policy decisions.
 The current solver pass adds the following behavior:
 
 - a continuous elbow-pole blend between forward and outward references, including forward-reach and
-  overhead singularities;
+  overhead singularities, with a gradual forward-facing correction as the forward reference loses
+  usability during folded-arm wraps;
+- a body-relative lowered/outward/forward rest preference for compact reaches, fading back to the
+  extended-arm policy between 45% and 80% of arm reach;
 - elbow bend and reach-error diagnostics on the public skeleton-frame debug contract;
 - shoulder sockets solved in the same reduced-yaw chest frame that is applied to the VRM;
 - an anchored chest center by default, with overhead movement assigned to the shoulder girdle instead

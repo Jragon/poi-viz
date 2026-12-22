@@ -41,10 +41,19 @@ The 3D body rig treats elbow bend direction as anatomical state, not a canvas ar
 
 - Left native outward is `-torsoRight`.
 - Right native outward is `+torsoRight`.
-- Elbows prefer to bend forward in `+torsoForward` depth.
-- Native outward is secondary and should not override a stable forward-depth pole.
-- If forward depth becomes degenerate, native outward is the fallback cue.
-- If a 2D-looking pose would require crossing the elbow across the body, the elbow should come forward in `+Z` instead.
+- Extended arms prefer forward depth, with native outward as a secondary or degenerate-forward cue.
+- Compact reaches prefer the body-relative rest direction `outward - worldUp + torsoForward`,
+  projected perpendicular to the shoulder-to-hand direction. This favors lowered, outward elbows
+  instead of large forward/outward swivels as folded hands change height or depth.
+- The rest preference is full below 45% of arm reach and fades with smoothstep to zero at 80%.
+  Its projected magnitude is retained during blending so a nearly parallel reference loses influence.
+- The extended-arm forward-facing correction also fades with forward-reference usability.
+- The final pole is normalized, preserving the analytic arm lengths and reachable hand target.
+  Evaluation remains deterministic and independent of playback history.
+
+This is a display pose heuristic, not an anatomical joint-limit or trajectory solver. Speed and
+acceleration regression limits apply to the tested wrap paths and tempo; they are not universal
+physical limits. A static rest reference can still become degenerate for other target directions.
 
 ## Relative vs Absolute Phase
 
