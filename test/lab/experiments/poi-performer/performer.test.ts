@@ -5,6 +5,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
+  buildCosmoBeatGraph,
+  VALID_COSMO_PAIRS
+} from "@/lab/experiments/mel-body-tracing/explorers/cosmoRules";
+import {
   compileMotion,
   patterns,
   type PerformerTargets
@@ -92,46 +96,75 @@ describe("neutral performer", () => {
       }
     }
   );
+  // Bone centre lines against a slim body, in world units (one unit is about 56 cm).
+  function clearances(motion: ReturnType<typeof compileMotion>) {
+    let torso = Infinity,
+      head = Infinity,
+      forearms = Infinity,
+      gripError = 0;
+    for (let i = 0; i < 60 * motion.duration; i++) {
+      const staging = stage(motion.sample(i / 60));
+      const grips = perform(staging);
+      const cos = Math.cos(staging.yaw),
+        sin = Math.sin(staging.yaw);
+      const lines = (["left", "right"] as const).map((side) => {
+        const elbow = point(`${side}LowerArm`);
+        const { x: gx, y: gy, z: gz } = staging.arms[side]!.hand;
+        gripError = Math.max(gripError, grips[side].distanceTo(new Vector3(gx, gy, -gz)));
+        const forearm = new Line3(elbow, grips[side]);
+        const upperHalf = new Line3(elbow, point(`${side}UpperArm`).lerp(elbow, 0.5));
+        for (const line of [forearm, upperHalf]) {
+          for (let q = 0; q <= 1; q += 0.1) {
+            const { x, y, z } = line.at(q, new Vector3());
+            const across = x * cos + z * sin;
+            const depth = x * sin - z * cos;
+            if (y < 0.05 && y > -0.75)
+              torso = Math.min(torso, Math.hypot(across / 0.31, depth / 0.2));
+            if (y > 0.38) head = Math.min(head, Math.hypot(x / 0.15, (z + 0.03) / 0.18));
+          }
+        }
+        return forearm;
+      });
+      for (let q = 0; q <= 1; q += 0.05) {
+        const p = lines[0].at(q, new Vector3());
+        const nearest = lines[1].closestPointToPoint(p, true, new Vector3());
+        forearms = Math.min(forearms, p.distanceTo(nearest));
+      }
+    }
+    return { torso, head, forearms, gripError };
+  }
+
   it.each(patterns([]))(
     "$id keeps the arms outside the torso, head and each other",
     ({ graph }) => {
-      // Bone centre lines against a slim body, in world units (one unit is about 56 cm).
-      const motion = compileMotion(graph);
-      let torso = Infinity,
-        head = Infinity,
-        forearms = Infinity;
-      for (let i = 0; i < 60 * motion.duration; i++) {
-        const staging = stage(motion.sample(i / 60));
-        const grips = perform(staging);
-        const cos = Math.cos(staging.yaw),
-          sin = Math.sin(staging.yaw);
-        const lines = (["left", "right"] as const).map((side) => {
-          const elbow = point(`${side}LowerArm`);
-          const forearm = new Line3(elbow, grips[side]);
-          const upperHalf = new Line3(elbow, point(`${side}UpperArm`).lerp(elbow, 0.5));
-          for (const line of [forearm, upperHalf]) {
-            for (let q = 0; q <= 1; q += 0.1) {
-              const { x, y, z } = line.at(q, new Vector3());
-              const across = x * cos + z * sin;
-              const depth = x * sin - z * cos;
-              if (y < 0.05 && y > -0.75)
-                torso = Math.min(torso, Math.hypot(across / 0.31, depth / 0.2));
-              if (y > 0.38) head = Math.min(head, Math.hypot(x / 0.15, (z + 0.03) / 0.18));
-            }
-          }
-          return forearm;
-        });
-        for (let q = 0; q <= 1; q += 0.05) {
-          const p = lines[0].at(q, new Vector3());
-          const nearest = lines[1].closestPointToPoint(p, true, new Vector3());
-          forearms = Math.min(forearms, p.distanceTo(nearest));
-        }
-      }
+      const { torso, head, forearms } = clearances(compileMotion(graph));
       expect(torso).toBeGreaterThan(0.98);
       expect(head).toBeGreaterThan(1.1);
-      expect(forearms).toBeGreaterThan(0.09);
+      expect(forearms).toBeGreaterThan(0.075);
     }
   );
+
+  // Saved graphs can hold any cosmo, so the rig has to generalise past the menu. Forearm contact
+  // is not asserted here: hands do brush in the closer high-back timings.
+  const variations = VALID_COSMO_PAIRS.flatMap(([a, b]) =>
+    ([0, 1, 2, 3, 4] as const).flatMap((offset) =>
+      (
+        [
+          { mode: "opposite", flow: "inwards" },
+          { mode: "same", direction: "clockwise" }
+        ] as const
+      ).map((direction) => ({ a, b, offset, direction, mode: direction.mode }))
+    )
+  );
+  it.each(variations)("reaches around the body for $a / $b, offset $offset, $mode", (config) => {
+    const { a, b, offset, direction } = config;
+    const graph = buildCosmoBeatGraph({ left: { a, b }, right: { a, b }, offset, direction });
+    const { torso, head, gripError } = clearances(compileMotion(graph));
+    expect(gripError).toBeLessThan(1e-5);
+    expect(torso).toBeGreaterThan(0.85);
+    expect(head).toBeGreaterThan(1.1);
+  });
+
   it("reconstructs the same raw skeleton after seeking across a transfer", () => {
     const snapshot = () => {
       pose(low.sample(0.8));

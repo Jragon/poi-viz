@@ -657,3 +657,24 @@ route solver.
 Validation requires direct and multi-edge projection fixtures, one body-turn event at the projected
 route boundary, Mel-resolved hand points on every playback node, table/playback synchronization,
 unchanged endpoint compatibility, live visual inspection, and the normal repository quality gates.
+
+## 2026-12-22: Poi Performer Stages Hands Around The Body
+
+The performer lab first drove an avatar straight from compiled hand targets. Both hands share flat
+lanes that cross the torso, so the open cosmo needed a 68 degree body turn, and the closed cosmo put
+both arms through the body.
+
+- Options were a larger torso turn, changing the compiled hand path, or a separate display layer.
+  More turn cannot help when the two arms ask for opposite turns. Changing the compiler would put
+  body-aware theory into shared pattern output.
+- Add a lab-only staging layer between compiled targets and the avatar. It routes each hand around
+  the body, limits the turn to about 35 degrees, and stacks forearms that wrap on the same side.
+- Timing, phase angle, hand order and tether length are preserved. Drawn hand positions and the
+  in-plane tether radius are not, so this view is not a readout of engine coordinates.
+- Replace Aurora in this lab with a neutral mannequin converted from Microsoft Rocketbox (MIT). The
+  VRM rig lab keeps Aurora.
+- Engine, compiler and shared body-rig behaviour are unchanged, and there is no data migration.
+
+Validation covers tether length and phase, exact grips, loop closure, seek determinism, and arm
+clearance from the torso, head and other arm. A wider test covers all six cosmo position pairs, five
+timings and two direction modes. The five low timings were compared by eye with Mel's recordings.

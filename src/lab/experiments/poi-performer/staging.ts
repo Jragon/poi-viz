@@ -62,7 +62,9 @@ function overlap(targets: PerformerTargets, route: 1 | -1) {
   if (!left || !right) return 0;
   const share = (target: PoiTarget, side: Side) =>
     smoothstep(-lateral(target, side), -0.45, -0.15) * Math.max(0, route * target.route);
-  return share(left, "left") * share(right, "right");
+  // Hands on different lanes already pass clear of each other.
+  const level = 1 - smoothstep(Math.abs(left.hand.y - right.hand.y), 0.3, 0.8);
+  return level * share(left, "left") * share(right, "right");
 }
 
 export function stage(targets: PerformerTargets): Staging {

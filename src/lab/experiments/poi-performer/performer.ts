@@ -60,12 +60,18 @@ const poles = {
   back: { low: new V(0.85, -0.4, -1), high: new V(0.7, 1, 0.35) }
 };
 
-function elbowPole({ across, height, route, stack }: StagedArm) {
+const hanging = new V(0.7, -1, 0.1);
+
+/** `compact` is 1 when the grip is close to its own shoulder and the elbow simply hangs. */
+function elbowPole({ across, height, route, stack }: StagedArm, compact: number) {
   const at = ({ low, high }: { low: V; high: V }) => mix(low, high, height);
   const wrapped = mix(at(poles.back), at(poles.front), (1 + route) / 2);
-  // Stacked forearms stay roughly parallel, so the elbows separate with the hands.
-  wrapped.y += (stack > 0 ? (0.35 * (1 + route)) / 2 : 0.8 - 0.4 * Math.min(0, route)) * stack;
-  return mix(at(poles.native), wrapped, across);
+  // Folded forearms stay roughly parallel, so the elbows separate with the hands. Behind the head
+  // both elbows already point up and need no help.
+  const inFront = (1 + route) / 2;
+  const separation = stack > 0 ? 0.35 * inFront : MathUtils.lerp(1.2 * (1 - height), 0.8, inFront);
+  wrapped.y += separation * stack;
+  return mix(mix(at(poles.native), hanging, compact), wrapped, across);
 }
 
 export function createPerformer(vrm: VRM) {
@@ -137,11 +143,13 @@ export function createPerformer(vrm: VRM) {
       const grip = staged
         ? new V(staged.hand.x, staged.hand.y, -staged.hand.z)
         : new V(0.5 * s, -0.86, -0.1).applyAxisAngle(up, -yaw * 0.8);
-      const { x, y, z } = staged ? elbowPole(staged) : new V(0.3, 0, -1);
+      const socket = position(upper);
+      const compact = 1 - MathUtils.smoothstep(grip.distanceTo(socket), 0.3, 0.7);
+      const { x, y, z } = staged ? elbowPole(staged, compact) : new V(0.3, 0, -1);
       const pole = new V(s * x, y, -z).applyAxisAngle(up, -yaw);
       const toExit = hand.position.clone().add(exit.clone().applyQuaternion(hand.quaternion));
       const { proximal, distal } = hinge(
-        position(upper),
+        socket,
         grip,
         arm.upperArmLength * scale,
         toExit.length() * scale,
