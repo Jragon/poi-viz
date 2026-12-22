@@ -41,7 +41,7 @@ function draw() {
   const targets = clip.sample(time.value);
   if (hand.value === "right") delete targets.left;
   if (hand.value === "left") delete targets.right;
-  poseWarning.value = stage?.draw(targets, playing.value) ?? "";
+  poseWarning.value = stage?.draw(targets) ?? "";
 }
 function tick(now: number) {
   if (last !== undefined && duration.value)
@@ -118,12 +118,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <section>
-      <canvas
-        v-show="!motion.error"
-        ref="canvas"
-        aria-label="3D poi performer"
-        :class="{ orbit: !playing }"
-      />
+      <canvas v-show="!motion.error" ref="canvas" aria-label="3D poi performer" />
       <p v-if="error || motion.error || !ready" role="status">
         {{ error || motion.error || "Loading performer…" }}
       </p>
@@ -185,7 +180,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <small>{{ playing ? "Pause to orbit" : "Drag to orbit · Scroll to zoom" }}</small>
+      <small>Drag to orbit · Right-drag to pan · Scroll to zoom</small>
     </footer>
   </main>
 </template>
@@ -325,10 +320,10 @@ canvas {
   width: 100%;
   touch-action: none;
 }
-.orbit {
+canvas {
   cursor: grab;
 }
-.orbit:active {
+canvas:active {
   cursor: grabbing;
 }
 p,

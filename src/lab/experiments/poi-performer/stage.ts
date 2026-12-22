@@ -45,7 +45,6 @@ export function createStage(canvas: HTMLCanvasElement, onOrbit: () => void) {
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-2, 2, 2, -2, 0.01, 40);
   const controls = new OrbitControls(camera, canvas);
-  controls.enablePan = false;
   controls.minZoom = 0.65;
   controls.maxZoom = 4;
   controls.addEventListener("start", onOrbit);
@@ -121,8 +120,7 @@ export function createStage(canvas: HTMLCanvasElement, onOrbit: () => void) {
       });
       performer = createPerformer(vrm);
     },
-    draw(targets: PerformerTargets, playing: boolean) {
-      controls.enabled = !playing;
+    draw(targets: PerformerTargets) {
       if (!performer) return "";
       let error = 0;
       const grips = performer(targets);
