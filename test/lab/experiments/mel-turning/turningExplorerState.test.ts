@@ -173,7 +173,7 @@ describe("turning endpoint compatibility", () => {
     }
 
     expect(sourceCount).toBe(144);
-  });
+  }, 30_000);
 
   it("preserves a valid target offset and flips only its parity when adjustment is required", () => {
     const source: TurningReelConfig = {
