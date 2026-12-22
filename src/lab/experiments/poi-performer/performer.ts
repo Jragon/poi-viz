@@ -66,11 +66,14 @@ const hanging = new V(0.7, -1, 0.1);
 function elbowPole({ across, height, route, stack }: StagedArm, compact: number) {
   const at = ({ low, high }: { low: V; high: V }) => mix(low, high, height);
   const wrapped = mix(at(poles.back), at(poles.front), (1 + route) / 2);
-  // Folded forearms stay roughly parallel, so the elbows separate with the hands. Behind the head
-  // both elbows already point up and need no help.
-  const inFront = (1 + route) / 2;
-  const separation = stack > 0 ? 0.35 * inFront : MathUtils.lerp(1.2 * (1 - height), 0.8, inFront);
-  wrapped.y += separation * stack;
+  // Folded arms separate at the elbows as well as the hands. Behind the head both elbows already
+  // point up and need no help.
+  const over = Math.max(0, stack);
+  const under = Math.max(0, -stack);
+  const inFront = Math.max(0, route);
+  const behind = Math.max(0, -route) * (1 - height);
+  wrapped.y += inFront * (0.3 * over - 0.8 * under) - behind * (0.5 * over + under);
+  wrapped.z -= behind * 0.7 * over;
   return mix(mix(at(poles.native), hanging, compact), wrapped, across);
 }
 

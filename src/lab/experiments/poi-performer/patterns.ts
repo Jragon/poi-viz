@@ -23,6 +23,7 @@ import {
 } from "@/lab/experiments/mel-body-tracing/explorers/reelRules";
 import type { PatternEntry } from "@/patterns/types";
 import { applyPlaneSideTransitionOffsets } from "@/visualizer/planeSideDisplay";
+import { findMeetings, underArm } from "./stacking";
 
 export interface PerformerPattern {
   id: string;
@@ -31,14 +32,20 @@ export interface PerformerPattern {
   saved: boolean;
 }
 
-/** Mel's five distinct cosmo timings, as half-beats between the hands (of eight). */
+/**
+ * Mel's eight cosmo timings, as half-beats between the hands (of eight). The left hand leads for
+ * the first four half-beats. The rest are the same moves with the right hand leading.
+ */
 const COSMO_TIMINGS = [
-  ["open", 4],
-  ["half-open", 3],
-  ["linked", 2],
-  ["half-closed", 1],
-  ["closed", 0]
-] as const satisfies readonly (readonly [string, CosmoOffset])[];
+  ["open", "open", 4],
+  ["half-open-left", "half-open, left leads", 3],
+  ["half-open-right", "half-open, right leads", 5],
+  ["linked-left", "linked, left leads", 2],
+  ["linked-right", "linked, right leads", 6],
+  ["half-closed-left", "half-closed, left leads", 1],
+  ["half-closed-right", "half-closed, right leads", 7],
+  ["closed", "closed", 0]
+] as const satisfies readonly (readonly [string, string, CosmoOffset])[];
 
 const LOW: CosmoPositionPair = { a: "low-non-native", b: "low-back" };
 
@@ -54,8 +61,8 @@ export function patterns(entries: readonly PatternEntry[]): PerformerPattern[] {
       graph: buildReelBeatGraph({ ...DEFAULT_REEL_CONFIG, offset: 2 }),
       saved: false
     },
-    ...COSMO_TIMINGS.map(([timing, offset]) => ({
-      id: `low-${timing}`,
+    ...COSMO_TIMINGS.map(([id, timing, offset]) => ({
+      id: `low-${id}`,
       name: `Low cosmo, ${timing}`,
       graph: cosmo(LOW, offset),
       saved: false
@@ -80,11 +87,16 @@ export function patterns(entries: readonly PatternEntry[]): PerformerPattern[] {
   ];
 }
 
+/** Distance of the poi planes from the body's centre, about 22 cm. Any closer and poi hit it. */
+const PLANE_DEPTH = 0.4;
+
 export interface PoiTarget {
   hand: Vec3;
   head: Vec3;
   /** Arm route, independent of the poi plane. +1 in front, −1 behind the back. */
   route: number;
+  /** This arm goes underneath where both arms wrap the same side of the body. */
+  under: boolean;
 }
 
 export type PerformerTargets = Partial<Record<PoiBeatHand, PoiTarget>>;
@@ -106,12 +118,12 @@ export function compileMotion(graph: PoiBeatGraph) {
   if (!result.ok) throw new Error(result.errors.map(({ code }) => code).join(", "));
   const { prepared } = result;
 
-  function sample(time: number): PerformerTargets {
+  function flat(time: number): PerformerTargets {
     const evaluation = evalPreparedMultiRigSequenceAt(prepared, time);
     if (!evaluation.ok) throw new Error(evaluation.reason);
     const poses = applyPlaneSideTransitionOffsets(toWorldMultiRigPose(evaluation.poses), prepared, {
-      sideADepthWorld: 0.32,
-      sideBDepthWorld: 0.32,
+      sideADepthWorld: PLANE_DEPTH,
+      sideBDepthWorld: PLANE_DEPTH,
       defaultSide: null
     });
     const targets: PerformerTargets = {};
@@ -131,15 +143,27 @@ export function compileMotion(graph: PoiBeatGraph) {
       targets[hands.get(rigId)!] = {
         hand: handPosition,
         head: headPosition,
-        route: from + (to - from) * t * t * (3 - 2 * t)
+        route: from + (to - from) * t * t * (3 - 2 * t),
+        under: false
       };
     }
     return targets;
   }
 
+  const duration = prepared.maxSequenceDuration;
+  const meetings = findMeetings(flat, duration);
+  const underneath = underArm(meetings, duration);
+  function sample(time: number): PerformerTargets {
+    const targets = flat(time);
+    const under = targets[underneath(time, targets)];
+    if (under) under.under = true;
+    return targets;
+  }
+
   return {
-    duration: prepared.maxSequenceDuration,
+    duration,
     sample,
+    meetings,
     warnings: crosspointDiagnostics.map(
       ({ trackId, step, code }) => `${trackId} · step ${step + 1} · ${code}`
     )

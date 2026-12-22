@@ -29,8 +29,8 @@ describe("poi performer motion", () => {
       patterns([]).find(({ id }) => id === "low-open")!.graph
     );
     expect(duration).toBe(4);
-    expect(sample(0).right).toMatchObject({ hand: { z: 0.32 }, route: -1 });
-    expect(sample(2).right).toMatchObject({ hand: { z: -0.32 }, route: 1 });
+    expect(sample(0).right).toMatchObject({ hand: { z: 0.4 }, route: -1 });
+    expect(sample(2).right).toMatchObject({ hand: { z: -0.4 }, route: 1 });
     expect(sample(1.125).right!.route).toBeCloseTo(-0.6875);
     for (const [time, x, route] of [
       [0.75, -0.29012346, -1],

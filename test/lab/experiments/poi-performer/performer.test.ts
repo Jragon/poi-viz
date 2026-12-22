@@ -144,6 +144,75 @@ describe("neutral performer", () => {
     }
   );
 
+  // Two arms sharing one side of the body, along their whole visible length.
+  function meeting(motion: ReturnType<typeof compileMotion>) {
+    let gap = Infinity,
+      outside = Infinity;
+    for (let i = 0; i < 60 * motion.duration; i++) {
+      const targets = motion.sample(i / 60);
+      const staging = stage(targets);
+      const grips = perform(staging);
+      const over = targets.left!.under ? "right" : "left";
+      const under = targets.left!.under ? "left" : "right";
+      const arm = (side: "left" | "right") => {
+        const elbow = point(`${side}LowerArm`);
+        const upper = new Line3(point(`${side}UpperArm`).lerp(elbow, 0.35), elbow);
+        return [upper, new Line3(elbow, grips[side])];
+      };
+      const [outer, inner] = [arm(over), arm(under)];
+      for (const a of outer) {
+        for (const b of inner) {
+          for (const [line, other] of [
+            [a, b],
+            [b, a]
+          ]) {
+            for (let q = 0; q <= 1; q += 0.1) {
+              const p = line.at(q, new Vector3());
+              gap = Math.min(gap, p.distanceTo(other.closestPointToPoint(p, true, new Vector3())));
+            }
+          }
+        }
+      }
+      if (Math.abs(staging.arms.left!.stack) < 0.05) continue;
+      // Where the later forearm crosses the first arm, seen from the front or back.
+      const { start: a, end: b } = outer[1];
+      for (const { start: c, end: d } of inner) {
+        const cross = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+        const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / cross;
+        const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / cross;
+        if (!(t >= 0 && t <= 1 && u >= 0 && u <= 1)) continue;
+        // The avatar faces -Z.
+        const outward = targets.left!.route > 0 ? -1 : 1;
+        const depth = a.z + t * (b.z - a.z) - (c.z + u * (d.z - c.z));
+        outside = Math.min(outside, outward * depth);
+      }
+    }
+    return { gap, outside };
+  }
+
+  it.each(patterns([]).filter(({ id }) => id !== "reel"))(
+    "$id keeps the first arm against the body and the whole of both arms apart",
+    ({ graph }) => {
+      const { gap, outside } = meeting(compileMotion(graph));
+      expect(gap).toBeGreaterThan(0.08);
+      expect(outside).toBeGreaterThan(0.08);
+    }
+  );
+
+  it.each(patterns([]))("$id keeps the poi balls out of the torso", ({ graph }) => {
+    const motion = compileMotion(graph);
+    for (let i = 0; i < 60 * motion.duration; i++) {
+      const { yaw, arms } = stage(motion.sample(i / 60));
+      for (const side of ["left", "right"] as const) {
+        const { x, y, z } = arms[side]!.head;
+        if (y > 0.2 || y < -0.75) continue;
+        const across = x * Math.cos(yaw) - z * Math.sin(yaw);
+        const depth = x * Math.sin(yaw) + z * Math.cos(yaw);
+        expect(Math.hypot(across / 0.31, depth / 0.2)).toBeGreaterThan(1.1);
+      }
+    }
+  });
+
   // Saved graphs can hold any cosmo, so the rig has to generalise past the menu. Forearm contact
   // is not asserted here: hands do brush in the closer high-back timings.
   const variations = VALID_COSMO_PAIRS.flatMap(([a, b]) =>

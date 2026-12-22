@@ -35,15 +35,30 @@ describe("performer staging", () => {
     expect(yaw("low-closed", 2)).toBeCloseTo(0);
   });
 
-  it("stacks forearms only while both wrap on the same side", () => {
-    const at = (id: string, t: number) =>
-      stage(compileMotion(patterns([]).find((p) => p.id === id)!.graph).sample(t)).arms;
-    for (const t of [0, 2]) {
-      const { left, right } = at("low-closed", t);
-      expect(left!.stack).toBeCloseTo(1);
-      expect(right!.stack).toBeCloseTo(-1);
-      expect(left!.hand.y - right!.hand.y).toBeGreaterThan(0.2);
-      expect(at("low-open", t).left!.stack).toBeCloseTo(0);
+  it.each([
+    ["low-half-closed-left", "left"],
+    ["low-half-closed-right", "right"],
+    ["low-linked-left", "left"],
+    ["low-linked-right", "right"],
+    ["low-closed", "right"]
+  ] as const)("puts the first arm of %s underneath, in front and behind", (id, under) => {
+    const { sample, meetings } = compileMotion(patterns([]).find((p) => p.id === id)!.graph);
+    const over = under === "left" ? "right" : "left";
+    expect(meetings).toHaveLength(2);
+    for (const { start, end, route } of meetings) {
+      const { arms } = stage(sample((start + end) / 2));
+      expect(arms[under]!.stack).toBeCloseTo(-1);
+      expect(arms[over]!.stack).toBeCloseTo(1);
+      // Mel's first hand is lower in front and higher behind his back.
+      expect(route * (arms[over]!.hand.y - arms[under]!.hand.y)).toBeGreaterThan(0.2);
     }
+  });
+
+  it("does not stack arms that never share a side", () => {
+    const { sample, meetings } = compileMotion(
+      patterns([]).find((p) => p.id === "low-open")!.graph
+    );
+    expect(meetings).toEqual([]);
+    for (const t of [0, 1, 2, 3]) expect(stage(sample(t)).arms.left!.stack).toBeCloseTo(0);
   });
 });

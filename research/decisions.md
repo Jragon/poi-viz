@@ -678,3 +678,28 @@ both arms through the body.
 Validation covers tether length and phase, exact grips, loop closure, seek determinism, and arm
 clearance from the torso, head and other arm. A wider test covers all six cosmo position pairs, five
 timings and two direction modes. The five low timings were compared by eye with Mel's recordings.
+
+## 2026-12-22: The First Hand To Arrive Goes Underneath
+
+The performer always stacked the left arm on top. That is only right when the right hand leads. Mel's
+cosmo timings 1-3 and 5-7 are the same moves with the other hand leading, so half the lab's
+half-closed and linked cosmos were the wrong way round.
+
+- Options were to read arrival order from the compiled loop, to author an order per pattern, or to
+  remember the order during playback. An authored order would also be needed on every saved graph.
+  Playback memory would make a pose depend on how the viewer reached it.
+- Find each stretch where both arms wrap the same side of the body once, when a graph is compiled.
+  The hand that was already there goes underneath until the arms part. Hands that arrive together put
+  the right arm underneath, as Mel does in his closed cosmo.
+- Underneath means against the body. In front the first arm is also the lower one. Behind the back it
+  is the higher one: in Mel's half-closed and linked recordings his first hand sits about 8 cm above
+  the second. The lab exaggerates this to about 20 cm to keep the arms apart.
+- The menu lists left-leading and right-leading versions of each asymmetric timing. The old
+  `low-half-open`, `low-linked` and `low-half-closed` ids are gone. They were never stored.
+- Move the lab's poi planes from 18 cm to 22 cm from the body's centre, so the balls clear the torso.
+
+Validation reads the expected leader from the graph rows, separately from the sampled motion, for 288
+cosmo and wrap graphs. Other tests require mirrored timings to be exact mirror images, the order to
+change only while the arms are apart, both arms to stay about 4.5 cm apart along their centre lines,
+the later forearm to cross outside the first arm, and the poi balls to stay out of the torso. Hands
+behind the head keep their earlier spacing, and close high timings still clip.

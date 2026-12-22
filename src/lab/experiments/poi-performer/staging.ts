@@ -31,7 +31,7 @@ export interface StagedArm {
   readonly height: number;
   /** +1 in front of the body, −1 behind it. */
   readonly route: number;
-  /** +1 for the upper and outer of two stacked forearms, −1 for the lower and inner one. */
+  /** Up to +1 for the outer of two stacked arms, down to −1 for the one against the body. */
   readonly stack: number;
 }
 
@@ -56,15 +56,18 @@ function torsoYaw(targets: PerformerTargets) {
   return MAX_YAW * Math.tanh(0.9 * turn);
 }
 
+/** How far a hand is into a wrap on this side of the body. Zero at its own side. */
+export const wrapped = (target: PoiTarget, side: Side, route: 1 | -1) =>
+  smoothstep(-lateral(target, side), -0.45, -0.15) * Math.max(0, route * target.route);
+
+/** Hands on different lanes already pass clear of each other. */
+export const level = (a: PoiTarget, b: PoiTarget) =>
+  1 - smoothstep(Math.abs(a.hand.y - b.hand.y), 0.3, 0.8);
+
 /** How much both arms occupy the same side of the body at once. */
-function overlap(targets: PerformerTargets, route: 1 | -1) {
-  const { left, right } = targets;
+export function overlap({ left, right }: PerformerTargets, route: 1 | -1) {
   if (!left || !right) return 0;
-  const share = (target: PoiTarget, side: Side) =>
-    smoothstep(-lateral(target, side), -0.45, -0.15) * Math.max(0, route * target.route);
-  // Hands on different lanes already pass clear of each other.
-  const level = 1 - smoothstep(Math.abs(left.hand.y - right.hand.y), 0.3, 0.8);
-  return level * share(left, "left") * share(right, "right");
+  return level(left, right) * wrapped(left, "left", route) * wrapped(right, "right", route);
 }
 
 export function stage(targets: PerformerTargets): Staging {
@@ -92,16 +95,28 @@ export function stage(targets: PerformerTargets): Staging {
     // A hand behind the head stays behind it. A hand at the waist comes round to the side.
     const end = lerp(lerp(0.12, 0.28, height), lerp(0.1, 0.16, height), inFront);
     const wrapX = s * u * reach;
-    // The left forearm goes on top and outside, as it does in Mel's closed cosmo.
-    const stack = -s * (front + back);
-    const outside = Math.max(0, stack) * lerp(0.26, 0.14, inFront) + 0.05 * back;
-    const wrapZ = route * (lerp(end, clearance, Math.max(0, Math.cos(Math.PI * u))) + outside);
+    // Whoever got here first is underneath, against the body. The later arm goes outside it.
+    const stack = (target.under ? -1 : 1) * (front + back);
+    const over = Math.max(0, stack);
+    const under = Math.max(0, -stack);
+    const crossing = Math.max(0, Math.cos(Math.PI * u));
+    const outside = lerp(
+      lerp(-0.15 * under * crossing, 0.31 * over + 0.05 * under, height),
+      0.16 * over,
+      inFront
+    );
+    const wrapZ = route * (lerp(end, clearance, crossing) + outside);
     const x = lerp(wrapX * cos + wrapZ * sin, hand.x, native);
     const z = lerp(wrapZ * cos - wrapX * sin, hand.z, native);
 
-    // Most of the gap comes from raising the upper arm. The lower one has little room below it.
-    // Behind the back the shoulder can't lift the elbow far, so depth does more of the work.
-    const spread = stack > 0 ? lerp(0.17, 0.26, inFront) * stack : 0.05 * stack;
+    // In front the later arm rests on top. Behind the back it comes in below, because the first
+    // hand is already tucked up between it and the body. Mel's hands do the same. Behind the head
+    // there is no room to tuck, so the later arm goes over the top.
+    const spread = lerp(
+      lerp(0.35 * under, 0.17 * over - 0.05 * under, height),
+      0.4 * over - 0.06 * under,
+      inFront
+    );
     const lift =
       across * lerp(lerp(0.17, 0.27, inFront), lerp(-0.1, -0.22, inFront), height) + spread;
     const y = hand.y + lift;
