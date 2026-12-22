@@ -4,6 +4,7 @@ import FrameStableSelect from "@/components/FrameStableSelect.vue";
 import { usePatternRegistry } from "@/patterns/usePatternRegistry";
 import { compileMotion, patterns } from "./patterns";
 import { createStage, views, type View } from "./stage";
+import { choreograph, sides } from "./staging";
 
 const canvas = ref<HTMLCanvasElement>();
 const registry = usePatternRegistry();
@@ -32,16 +33,17 @@ const motion = computed(() => {
   }
 });
 const duration = computed(() => motion.value.duration);
+const pose = computed(() => {
+  const { sample, duration } = motion.value;
+  if (!sample) return null;
+  return choreograph({ sample, duration }, hand.value === "both" ? sides : [hand.value]);
+});
 let stage: ReturnType<typeof createStage> | undefined;
 let last: number | undefined;
 let frame: number;
 function draw() {
-  const clip = motion.value;
-  if (!ready.value || !clip.sample) return;
-  const targets = clip.sample(time.value);
-  if (hand.value === "right") delete targets.left;
-  if (hand.value === "left") delete targets.right;
-  poseWarning.value = stage?.draw(targets) ?? "";
+  if (!ready.value || !pose.value) return;
+  poseWarning.value = stage?.draw(pose.value(time.value)) ?? "";
 }
 function tick(now: number) {
   if (last !== undefined && duration.value)

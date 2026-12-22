@@ -5,8 +5,10 @@ import type { PerformerTargets, PoiTarget } from "./patterns";
  * Lab-only pose cues between the compiled pattern and the avatar.
  *
  * A beat graph puts both hands on the same flat lanes and slides them straight through the body.
- * Staging bends that path around the torso (or head), turns the torso into a wrap, and stacks two
- * forearms that wrap on the same side. It never changes timing, phase, hand order or tether length.
+ * Staging bends that path around the torso (or head), turns the torso into a wrap, and gives two arms
+ * that wrap on the same side slightly different heights. The result is then smoothed over the loop.
+ * Clean movement comes first: crossed arms and cords may brush each other, as they do in life. Poi
+ * phase, hand order and tether length never change.
  */
 
 export type Side = "left" | "right";
@@ -22,17 +24,24 @@ export function smoothstep(value: number, from: number, to: number) {
 
 const MAX_YAW = 0.62;
 
-export interface StagedArm {
-  readonly hand: Vec3;
-  readonly head: Vec3;
+/** Everything about an arm's pose except where the poi is in its circle. */
+interface ArmCues {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
   /** 0 on the hand's own side, 1 fully wrapped across the body. */
   readonly across: number;
   /** 0 on the low lane, 1 on the high lane. */
   readonly height: number;
   /** +1 in front of the body, −1 behind it. */
   readonly route: number;
-  /** Up to +1 for the outer of two stacked arms, down to −1 for the one against the body. */
+  /** Up to +1 for the later and outer of two crossed arms, down to −1 for the first one. */
   readonly stack: number;
+}
+
+export interface StagedArm extends Omit<ArmCues, "x" | "y" | "z"> {
+  readonly hand: Vec3;
+  readonly head: Vec3;
 }
 
 export interface Staging {
@@ -70,72 +79,148 @@ export function overlap({ left, right }: PerformerTargets, route: 1 | -1) {
   return level(left, right) * wrapped(left, "left", route) * wrapped(right, "right", route);
 }
 
-export function stage(targets: PerformerTargets): Staging {
-  const yaw = torsoYaw(targets);
+function armCues({ hand, route, order }: PoiTarget, side: Side, yaw: number): ArmCues {
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
-  const front = overlap(targets, 1);
-  const back = overlap(targets, -1);
-  const arms: Partial<Record<Side, StagedArm>> = {};
+  const s = sideSign(side);
+  const u = s * hand.x;
+  const across = smoothstep(-u, -0.5, 0.5);
+  const height = smoothstep(hand.y, -0.3, 0.3);
+  const inFront = (1 + route) / 2;
+  const stack = order * across;
+  const over = Math.max(0, stack);
 
-  for (const side of sides) {
-    const target = targets[side];
-    if (!target) continue;
-    const { hand, head, route } = target;
-    const s = sideSign(side);
-    const u = lateral(target, side);
-    const across = smoothstep(-u, -0.5, 0.5);
-    const height = smoothstep(hand.y, -0.3, 0.3);
-    const inFront = (1 + route) / 2;
+  // Wrap around the torso in its own turned frame, then hand over to the authored lane.
+  const native = smoothstep(u, 0, 0.5);
+  const reach = lerp(lerp(0.62, 0.32, height), lerp(0.78, 0.7, height), inFront);
+  const clearance = lerp(0.39, 0.32, height);
+  // A hand behind the head stays behind it. A hand at the waist comes round to the side.
+  const end = lerp(lerp(0.12, 0.28, height), lerp(0.12, 0.16, height), inFront);
+  const crossing = Math.max(0, Math.cos(Math.PI * u));
+  const wrapX = s * u * reach;
+  const wrapZ = route * (lerp(end, clearance, crossing) + 0.06 * over);
 
-    // Wrap around the torso in its own turned frame, then hand over to the authored lane.
-    const native = smoothstep(u, 0, 0.5);
-    const reach = lerp(lerp(0.62, 0.32, height), lerp(0.78, 0.7, height), inFront);
-    const clearance = lerp(0.39, 0.32, height);
-    // A hand behind the head stays behind it. A hand at the waist comes round to the side.
-    const end = lerp(lerp(0.12, 0.28, height), lerp(0.1, 0.16, height), inFront);
-    const wrapX = s * u * reach;
-    // Whoever got here first is underneath, against the body. The later arm goes outside it.
-    const stack = (target.under ? -1 : 1) * (front + back);
-    const over = Math.max(0, stack);
-    const under = Math.max(0, -stack);
-    const crossing = Math.max(0, Math.cos(Math.PI * u));
-    const outside = lerp(
-      lerp(-0.15 * under * crossing, 0.31 * over + 0.05 * under, height),
-      0.16 * over,
-      inFront
+  // In front the first hand tucks in under the other elbow. Behind the back it sits a little higher,
+  // because the later arm comes in outside and below it.
+  const lift = lerp(lerp(0.2, 0.36, inFront), lerp(-0.1, -0.22, inFront), height);
+  const spread = lerp(lerp(-0.07, 0.07, height), 0.1, inFront);
+  return {
+    x: lerp(wrapX * cos + wrapZ * sin, hand.x, native),
+    y: hand.y + across * lift + stack * spread,
+    z: lerp(wrapZ * cos - wrapX * sin, hand.z, native),
+    across,
+    height,
+    route,
+    stack
+  };
+}
+
+const RATE = 120;
+/** Seconds. Long enough to round off the beat graph's stops and starts, short enough to keep time. */
+const SMOOTHING = 0.09;
+
+/** A looping track, blurred over time and read back at any moment. */
+function smoothLoop(values: readonly number[], duration: number) {
+  const count = values.length;
+  const wrap = (i: number) => ((i % count) + count) % count;
+  const spread = (SMOOTHING * count) / duration;
+  const radius = Math.ceil(3 * spread);
+  const weights = Array.from({ length: 2 * radius + 1 }, (_, i) =>
+    Math.exp(-0.5 * ((i - radius) / spread) ** 2)
+  );
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const smooth = values.map(
+    (_, i) => weights.reduce((sum, w, k) => sum + w * values[wrap(i + k - radius)], 0) / total
+  );
+  return (time: number) => {
+    const position = (time / duration) * count;
+    const i = Math.floor(position);
+    const t = position - i;
+    // A cubic B-spline has no kinks between frames.
+    return (
+      ((1 - t) ** 3 * smooth[wrap(i - 1)] +
+        (3 * t ** 3 - 6 * t ** 2 + 4) * smooth[wrap(i)] +
+        (-3 * t ** 3 + 3 * t ** 2 + 3 * t + 1) * smooth[wrap(i + 1)] +
+        t ** 3 * smooth[wrap(i + 2)]) /
+      6
     );
-    const wrapZ = route * (lerp(end, clearance, crossing) + outside);
-    const x = lerp(wrapX * cos + wrapZ * sin, hand.x, native);
-    const z = lerp(wrapZ * cos - wrapX * sin, hand.z, native);
+  };
+}
 
-    // In front the later arm rests on top. Behind the back it comes in below, because the first
-    // hand is already tucked up between it and the body. Mel's hands do the same. Behind the head
-    // there is no room to tuck, so the later arm goes over the top.
-    const spread = lerp(
-      lerp(0.35 * under, 0.17 * over - 0.05 * under, height),
-      0.4 * over - 0.06 * under,
-      inFront
-    );
-    const lift =
-      across * lerp(lerp(0.17, 0.27, inFront), lerp(-0.1, -0.22, inFront), height) + spread;
-    const y = hand.y + lift;
+/** Leave the head on its authored plane and phase. Foreshorten its circle by the depth the tether
+ * now spans, so the tether stays the same length. */
+function swing({ hand, head }: PoiTarget, grip: Vec3): Vec3 {
+  const dx = head.x - hand.x;
+  const dy = head.y - hand.y;
+  const length = Math.hypot(dx, dy);
+  // The cord leans only so far. Ease into that limit, because a hard stop makes the poi snap.
+  const lean = (head.z - grip.z) / (0.85 * length);
+  const depth = (0.85 * length * lean) / (1 + lean ** 4) ** 0.25;
+  const planar = Math.sqrt(length ** 2 - depth ** 2) / length;
+  return { x: grip.x + dx * planar, y: grip.y + dy * planar, z: grip.z + depth };
+}
 
-    // Leave the head on its authored plane and phase. Foreshorten its circle by the depth
-    // the tether now spans so the tether stays the same length.
-    const dx = head.x - hand.x;
-    const dy = head.y - hand.y;
-    const length = Math.hypot(dx, dy);
-    const depth = Math.min(0.85 * length, Math.max(-0.85 * length, head.z - z));
-    const planar = Math.sqrt(length ** 2 - depth ** 2) / length;
-    arms[side] = {
-      hand: { x, y, z },
-      head: { x: x + dx * planar, y: y + dy * planar, z: z + depth },
-      across,
-      height,
-      route,
-      stack
+/**
+ * Plans the whole loop up front, then returns the pose at any time. Because the loop is known in
+ * advance, smoothing adds no lag and no playback history: a time always gives the same pose.
+ */
+export function choreograph(
+  { sample, duration }: { sample(time: number): PerformerTargets; duration: number },
+  active: readonly Side[] = sides
+): (time: number) => Staging {
+  const read = (time: number) => {
+    const targets = sample(time);
+    for (const side of sides) if (!active.includes(side)) delete targets[side];
+    return targets;
+  };
+  const count = Math.round(duration * RATE);
+  const frames = Array.from({ length: count }, (_, i) => {
+    const targets = read((i * duration) / count);
+    const yaw = torsoYaw(targets);
+    const cues: Partial<Record<Side, ArmCues>> = {};
+    for (const side of sides) {
+      const target = targets[side];
+      if (target) cues[side] = armCues(target, side, yaw);
+    }
+    return { yaw, cues };
+  });
+  const yaw = smoothLoop(
+    frames.map((frame) => frame.yaw),
+    duration
+  );
+  const present = sides.filter((side) => frames[0].cues[side]);
+  const tracks = present.map((side) => {
+    const track = (key: keyof ArmCues) =>
+      smoothLoop(
+        frames.map(({ cues }) => cues[side]![key]),
+        duration
+      );
+    return {
+      side,
+      x: track("x"),
+      y: track("y"),
+      z: track("z"),
+      across: track("across"),
+      height: track("height"),
+      route: track("route"),
+      stack: track("stack")
     };
-  }
-  return { yaw, arms };
+  });
+
+  return (time) => {
+    const targets = read(time);
+    const arms: Partial<Record<Side, StagedArm>> = {};
+    for (const { side, x, y, z, across, height, route, stack } of tracks) {
+      const hand = { x: x(time), y: y(time), z: z(time) };
+      arms[side] = {
+        hand,
+        head: swing(targets[side]!, hand),
+        across: across(time),
+        height: height(time),
+        route: route(time),
+        stack: stack(time)
+      };
+    }
+    return { yaw: yaw(time), arms };
+  };
 }

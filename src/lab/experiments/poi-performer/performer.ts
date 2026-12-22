@@ -56,24 +56,18 @@ const mix = (a: V, b: V, t: number) => a.clone().lerp(b, t);
 /** Elbow directions in the turned torso frame: outward, up and forward. */
 const poles = {
   native: { low: new V(1, 0.05, -0.55), high: new V(1, -0.25, 0.1) },
-  front: { low: new V(0.45, -0.55, 1), high: new V(0.5, -0.5, 1) },
+  front: { low: new V(0.3, -0.3, 1), high: new V(0.5, -0.5, 1) },
   back: { low: new V(0.85, -0.4, -1), high: new V(0.7, 1, 0.35) }
 };
 
-const hanging = new V(0.7, -1, 0.1);
+const hanging = new V(0.7, -1, -0.5);
 
 /** `compact` is 1 when the grip is close to its own shoulder and the elbow simply hangs. */
 function elbowPole({ across, height, route, stack }: StagedArm, compact: number) {
   const at = ({ low, high }: { low: V; high: V }) => mix(low, high, height);
   const wrapped = mix(at(poles.back), at(poles.front), (1 + route) / 2);
-  // Folded arms separate at the elbows as well as the hands. Behind the head both elbows already
-  // point up and need no help.
-  const over = Math.max(0, stack);
-  const under = Math.max(0, -stack);
-  const inFront = Math.max(0, route);
-  const behind = Math.max(0, -route) * (1 - height);
-  wrapped.y += inFront * (0.3 * over - 0.8 * under) - behind * (0.5 * over + under);
-  wrapped.z -= behind * 0.7 * over;
+  // Folded in front, the later elbow rides a little higher so the first hand can tuck under it.
+  wrapped.y += 0.125 * (1 + route) * stack;
   return mix(mix(at(poles.native), hanging, compact), wrapped, across);
 }
 

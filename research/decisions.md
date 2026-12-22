@@ -703,3 +703,25 @@ cosmo and wrap graphs. Other tests require mirrored timings to be exact mirror i
 change only while the arms are apart, both arms to stay about 4.5 cm apart along their centre lines,
 the later forearm to cross outside the first arm, and the poi balls to stay out of the torso. Hands
 behind the head keep their earlier spacing, and close high timings still clip.
+
+## 2026-12-22: Smooth Arms Matter More Than Separated Arms
+
+Keeping two crossed forearms apart made the hands jump up to 20 cm in about a tenth of a second as the
+arms met. Peak hand jerk was up to 50 times that of the authored path, and it looked wrong. The menu also
+named the wrong leading hand for linked and half-open.
+
+- Options were to slow the existing separation ramps, to add a collision solver, or to accept contact and
+  smooth the pose. Slower ramps still fight the pattern. A solver needs playback state, and real planes
+  drift at these crossings anyway.
+- Keep only small height differences: the first hand tucks under the other elbow in front, and sits
+  slightly higher behind the back. Each arm settles into its place over the whole wrap.
+- Plan the loop when a pattern is chosen and blur it with a centred 0.09 second Gaussian. This adds no lag
+  or playback state. Poi phase and tether length are still exact, and the cord eases into its lean limit.
+- Drop the requirement that crossed arms stay apart. Arms must still clear the torso and head.
+- The leader is the hand that starts the movement. In linked and half-open that hand wraps one side and
+  the other answers on the opposite side in the same body turn. Reaching the same place first still
+  decides which arm is underneath. This swaps the `linked` and `half-open` ids: left leads offsets 6 and
+  5, right leads 2 and 3. Mel's linked and half-open recordings lead with the left hand.
+
+This replaces the arm separation, the 20 cm rise and the leader names in the entry above. Validation
+bounds hand, elbow and poi jerk for every menu pattern, and derives the leader from the body turns.

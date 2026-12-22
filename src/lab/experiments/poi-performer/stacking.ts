@@ -1,5 +1,5 @@
 import type { PerformerTargets, PoiTarget } from "./patterns";
-import { level, overlap, sides, wrapped, type Side } from "./staging";
+import { level, overlap, sides, smoothstep, wrapped, type Side } from "./staging";
 
 type Route = 1 | -1;
 
@@ -10,6 +10,8 @@ export interface Meeting {
   readonly route: Route;
   /** The arm that was there first, or null when both arrive together. */
   readonly first: Side | null;
+  /** How far both arms overlap at most, from 0 to 1. */
+  readonly strength: number;
 }
 
 const RATE = 120;
@@ -34,7 +36,8 @@ export function findMeetings(
       // The seam can fall inside a meeting, so only look for its true start.
       if (!meets(i) || meets(i - 1)) continue;
       let end = i;
-      while (meets(end)) end++;
+      let strength = 0;
+      for (; meets(end); end++) strength = Math.max(strength, overlap(at(end), route));
 
       const waited = (there: (own: PoiTarget, side: Side, other: PoiTarget) => boolean) => {
         const [left, right] = sides.map((side) => {
@@ -51,6 +54,7 @@ export function findMeetings(
         start: ((i - 1) * duration) / count,
         end: (end * duration) / count,
         route,
+        strength,
         // First to wrap this side of the body, then first to the height where they meet.
         first:
           waited((own, side) => wrapped(own, side, route) > 0) ??
@@ -64,14 +68,22 @@ export function findMeetings(
 /** Mel's closed cosmo is a tie, and he keeps his right arm underneath. */
 const TIE: Side = "right";
 
-/** The arm that goes underneath at a given time. It only matters while the arms meet. */
-export function underArm(meetings: readonly Meeting[], duration: number) {
-  return (time: number, targets: PerformerTargets): Side => {
-    const route = (targets.right?.route ?? 1) > 0 ? 1 : -1;
-    const meeting = meetings.find(
-      ({ start, end, route: side }) =>
-        side === route && (((time - start) % duration) + duration) % duration <= end - start
-    );
-    return meeting?.first ?? TIE;
+/**
+ * An arm's place in the shared wrap it is nearest to in time. The arm settles into its place as it
+ * travels rather than dodging once the other arm is there, so the cue starts early and fades slowly.
+ */
+export function wrapOrder(meetings: readonly Meeting[], duration: number) {
+  return (time: number, side: Side, route: number) => {
+    let nearest = Infinity;
+    let order = 0;
+    for (const { start, end, route: shared, first, strength } of meetings) {
+      if (shared * route <= 0) continue;
+      const since = (((time - start) % duration) + duration) % duration;
+      const away = since <= end - start ? 0 : Math.min(since - (end - start), duration - since);
+      if (away >= nearest) continue;
+      nearest = away;
+      order = ((first ?? TIE) === side ? -1 : 1) * strength * (1 - smoothstep(away, 0.5, 1));
+    }
+    return order;
   };
 }

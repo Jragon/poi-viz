@@ -23,7 +23,8 @@ import {
 } from "@/lab/experiments/mel-body-tracing/explorers/reelRules";
 import type { PatternEntry } from "@/patterns/types";
 import { applyPlaneSideTransitionOffsets } from "@/visualizer/planeSideDisplay";
-import { findMeetings, underArm } from "./stacking";
+import { sides } from "./staging";
+import { findMeetings, wrapOrder } from "./stacking";
 
 export interface PerformerPattern {
   id: string;
@@ -33,15 +34,19 @@ export interface PerformerPattern {
 }
 
 /**
- * Mel's eight cosmo timings, as half-beats between the hands (of eight). The left hand leads for
- * the first four half-beats. The rest are the same moves with the right hand leading.
+ * Mel's eight cosmo timings, as half-beats the right hand trails the left (of eight), with the hand
+ * that leads the movement.
+ *
+ * Half-closed hands follow each other round the same side of the body, half a beat apart. From
+ * linked onwards they pair up across it instead: one wraps in front while the other wraps behind, in
+ * one turn of the shoulders. The hand that starts each turn leads, so the names swap over there.
  */
 const COSMO_TIMINGS = [
   ["open", "open", 4],
-  ["half-open-left", "half-open, left leads", 3],
-  ["half-open-right", "half-open, right leads", 5],
-  ["linked-left", "linked, left leads", 2],
-  ["linked-right", "linked, right leads", 6],
+  ["half-open-left", "half-open, left leads", 5],
+  ["half-open-right", "half-open, right leads", 3],
+  ["linked-left", "linked, left leads", 6],
+  ["linked-right", "linked, right leads", 2],
   ["half-closed-left", "half-closed, left leads", 1],
   ["half-closed-right", "half-closed, right leads", 7],
   ["closed", "closed", 0]
@@ -95,8 +100,8 @@ export interface PoiTarget {
   head: Vec3;
   /** Arm route, independent of the poi plane. +1 in front, −1 behind the back. */
   route: number;
-  /** This arm goes underneath where both arms wrap the same side of the body. */
-  under: boolean;
+  /** −1 for the arm that got to a shared wrap first, +1 for the later one, 0 when wrapping alone. */
+  order: number;
 }
 
 export type PerformerTargets = Partial<Record<PoiBeatHand, PoiTarget>>;
@@ -144,7 +149,7 @@ export function compileMotion(graph: PoiBeatGraph) {
         hand: handPosition,
         head: headPosition,
         route: from + (to - from) * t * t * (3 - 2 * t),
-        under: false
+        order: 0
       };
     }
     return targets;
@@ -152,11 +157,13 @@ export function compileMotion(graph: PoiBeatGraph) {
 
   const duration = prepared.maxSequenceDuration;
   const meetings = findMeetings(flat, duration);
-  const underneath = underArm(meetings, duration);
+  const order = wrapOrder(meetings, duration);
   function sample(time: number): PerformerTargets {
     const targets = flat(time);
-    const under = targets[underneath(time, targets)];
-    if (under) under.under = true;
+    for (const side of sides) {
+      const target = targets[side];
+      if (target) target.order = order(time, side, target.route);
+    }
     return targets;
   }
 

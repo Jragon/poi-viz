@@ -16,12 +16,8 @@ import {
   VALID_WRAP_PAIRS
 } from "@/lab/experiments/mel-body-tracing/explorers/wrapRules";
 import type { WrapOffset } from "@/lab/experiments/mel-body-tracing/explorers/wrapTypes";
-import {
-  compileMotion,
-  patterns,
-  type PerformerTargets
-} from "@/lab/experiments/poi-performer/patterns";
-import { overlap, sides, stage, type Side } from "@/lab/experiments/poi-performer/staging";
+import { compileMotion, patterns } from "@/lab/experiments/poi-performer/patterns";
+import { choreograph, sides, type Side } from "@/lab/experiments/poi-performer/staging";
 
 const HALF_BEAT = 0.5;
 const directions = [
@@ -115,7 +111,7 @@ describe("who goes underneath", () => {
         expect(first).toBe(expected);
       }
       for (let t = start + 1 / 120; t < end - 1 / 240; t += 1 / 60) {
-        expect(sample(t).left!.under).toBe((first ?? "right") === "left");
+        expect(Math.sign(sample(t).left!.order)).toBe((first ?? "right") === "left" ? -1 : 1);
       }
     }
   });
@@ -140,64 +136,65 @@ describe("who goes underneath", () => {
     });
   });
 
-  it("only changes the order while the arms are apart", () => {
-    for (const { graph } of [...cosmos, ...wraps]) {
-      const { sample, duration } = compileMotion(graph);
-      let last = sample(-1 / 240 + duration);
-      for (let i = 0; i <= duration * 240; i++) {
-        const now = sample(i / 240);
-        if (now.left!.under !== last.left!.under) {
-          for (const targets of [last, now]) {
-            expect(overlap(targets, 1) + overlap(targets, -1)).toBeLessThan(1e-3);
-          }
-        }
-        last = now;
-      }
-    }
+  // Which hand starts each turn of the shoulders: wrapping in front with one hand and behind with
+  // the other is one turn.
+  function leaders(id: string) {
+    const { sample, duration } = menu(id);
+    const wraps = sides.flatMap((side) => {
+      const s = side === "right" ? 1 : -1;
+      const steps = Math.round(duration * 120);
+      return Array.from({ length: steps }, (_, i) => i / 120).flatMap((t) => {
+        const now = sample(t)[side]!;
+        const before = sample(t - 1 / 120 + duration)[side]!;
+        const enters = s * now.hand.x < 0 && s * before.hand.x >= 0;
+        return enters ? [{ t, side, turn: s * Math.sign(now.route) }] : [];
+      });
+    });
+    wraps.sort((a, b) => a.t - b.t);
+    const last = (i: number) => wraps[(i + wraps.length - 1) % wraps.length];
+    return wraps.filter((wrap, i) => wrap.turn !== last(i).turn).map(({ side }) => side);
+  }
+
+  it.each([
+    ["low-linked-left", "left"],
+    ["low-linked-right", "right"],
+    ["low-half-open-left", "left"],
+    ["low-half-open-right", "right"]
+  ])("%s has that hand starting every turn", (id, leader) => {
+    expect(leaders(id)).toEqual([leader, leader]);
   });
 
   it.each([
     ["low-half-closed-left", "left"],
     ["low-half-closed-right", "right"],
-    ["low-linked-left", "left"],
-    ["low-linked-right", "right"],
     ["low-closed", null]
-  ])("%s has the same leader in front and behind", (id, leader) => {
+  ])("%s has that hand first round each side of the body", (id, leader) => {
     const { meetings } = menu(id);
     expect(meetings.map(({ route }) => route).sort()).toEqual([-1, 1]);
     for (const { first } of meetings) expect(first).toBe(leader);
   });
 
-  it.each(["half-open", "linked", "half-closed"])(
-    "makes the two %s versions exact mirror images",
-    (timing) => {
-      const left = menu(`low-${timing}-left`);
-      const right = menu(`low-${timing}-right`);
-      const lead = { "half-open": 3, linked: 2, "half-closed": 1 }[timing]! * HALF_BEAT;
-      for (let t = 0; t < left.duration; t += 1 / 24) {
-        const a = stage(left.sample(t + lead));
-        const b = stage(right.sample(t));
-        expect(b.yaw).toBeCloseTo(-a.yaw, 6);
-        for (const [side, other] of [
-          ["left", "right"],
-          ["right", "left"]
-        ] as const) {
-          for (const point of ["hand", "head"] as const) {
-            expect(b.arms[side]![point].x).toBeCloseTo(-a.arms[other]![point].x, 6);
-            expect(b.arms[side]![point].y).toBeCloseTo(a.arms[other]![point].y, 6);
-            expect(b.arms[side]![point].z).toBeCloseTo(a.arms[other]![point].z, 6);
-          }
+  it.each([
+    ["half-closed", 1],
+    ["linked", -2],
+    ["half-open", -3]
+  ])("makes the two %s versions exact mirror images", (timing, lead) => {
+    const left = choreograph(menu(`low-${timing}-left`));
+    const right = choreograph(menu(`low-${timing}-right`));
+    for (let t = 0; t < 4; t += 1 / 24) {
+      const a = left(t + lead * HALF_BEAT + 4);
+      const b = right(t);
+      expect(b.yaw).toBeCloseTo(-a.yaw, 6);
+      for (const [side, other] of [
+        ["left", "right"],
+        ["right", "left"]
+      ] as const) {
+        for (const point of ["hand", "head"] as const) {
+          expect(b.arms[side]![point].x).toBeCloseTo(-a.arms[other]![point].x, 6);
+          expect(b.arms[side]![point].y).toBeCloseTo(a.arms[other]![point].y, 6);
+          expect(b.arms[side]![point].z).toBeCloseTo(a.arms[other]![point].z, 6);
         }
       }
     }
-  );
-
-  it("does not depend on playback history", () => {
-    const { sample } = menu("low-half-closed-right");
-    const read = (t: number): PerformerTargets => sample(t);
-    const first = read(0.25);
-    read(2.3);
-    expect(read(0.25)).toEqual(first);
-    expect(read(4.25)).toEqual(first);
   });
 });

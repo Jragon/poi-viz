@@ -8,13 +8,9 @@ import {
   buildCosmoBeatGraph,
   VALID_COSMO_PAIRS
 } from "@/lab/experiments/mel-body-tracing/explorers/cosmoRules";
-import {
-  compileMotion,
-  patterns,
-  type PerformerTargets
-} from "@/lab/experiments/poi-performer/patterns";
+import { compileMotion, patterns } from "@/lab/experiments/poi-performer/patterns";
 import { createPerformer } from "@/lab/experiments/poi-performer/performer";
-import { stage } from "@/lab/experiments/poi-performer/staging";
+import { choreograph } from "@/lab/experiments/poi-performer/staging";
 
 // Exercise the actual skinned rig. The converted avatar has no textures to decode.
 async function loadRig(): Promise<VRM> {
@@ -29,7 +25,6 @@ async function loadRig(): Promise<VRM> {
 describe("neutral performer", () => {
   let vrm: VRM;
   let perform: ReturnType<typeof createPerformer>;
-  const pose = (targets: PerformerTargets) => perform(stage(targets));
   beforeAll(async () => {
     vrm = await loadRig();
     perform = createPerformer(vrm);
@@ -38,6 +33,8 @@ describe("neutral performer", () => {
     return vrm.humanoid.getRawBoneNode(name)!.getWorldPosition(new Vector3());
   }
   const low = compileMotion(patterns([]).find((p) => p.id === "low-open")!.graph);
+  const both = choreograph(low);
+  const rightOnly = choreograph(low, ["right"]);
 
   it("keeps the elbow behind the waist at the back hold and opens through the native gate", () => {
     for (const [time, side] of [
@@ -48,14 +45,13 @@ describe("neutral performer", () => {
       [2.75, -1],
       [3.75, 1]
     ]) {
-      const right = low.sample(time).right!;
-      pose({ right });
+      perform(rightOnly(time));
       const elbow = point("rightLowerArm");
       expect(elbow.z * side).toBeGreaterThan(0.15);
       expect(elbow.y).toBeLessThan(point("rightUpperArm").y);
       expect(point("leftHand").y).toBeLessThan(-0.6);
     }
-    pose(low.sample(1.25));
+    perform(both(1.25));
     expect(point("rightLowerArm").x).toBeGreaterThan(0.5);
   });
 
@@ -63,7 +59,8 @@ describe("neutral performer", () => {
     "$id keeps measured lengths, planted feet, grip exits and continuous elbows through the loop",
     ({ graph }) => {
       const motion = compileMotion(graph);
-      const rest = pose(motion.sample(0));
+      const pose = choreograph(motion);
+      const rest = perform(pose(0));
       for (const side of ["left", "right"] as const) {
         const start = point(`${side}LowerArm`);
         const foot = point(`${side}Foot`);
@@ -73,9 +70,9 @@ describe("neutral performer", () => {
         let maxStep = 0,
           maxError = 0;
         for (let i = 1; i <= 120 * motion.duration; i++) {
-          const targets = motion.sample(i / 120);
-          const grip = pose(targets)[side];
-          const { x, y, z } = stage(targets).arms[side]!.hand;
+          const staging = pose(i / 120);
+          const grip = perform(staging)[side];
+          const { x, y, z } = staging.arms[side]!.hand;
           const elbow = point(`${side}LowerArm`),
             wrist = point(`${side}Hand`);
           maxError = Math.max(
@@ -92,7 +89,7 @@ describe("neutral performer", () => {
         expect(maxError).toBeLessThan(1e-5);
         expect(maxStep).toBeLessThan(0.06);
         expect(last.distanceTo(start)).toBeLessThan(1e-7);
-        expect(pose(motion.sample(motion.duration))[side]).toEqual(rest[side]);
+        expect(perform(pose(motion.duration))[side]).toEqual(rest[side]);
       }
     }
   );
@@ -100,14 +97,14 @@ describe("neutral performer", () => {
   function clearances(motion: ReturnType<typeof compileMotion>) {
     let torso = Infinity,
       head = Infinity,
-      forearms = Infinity,
       gripError = 0;
+    const pose = choreograph(motion);
     for (let i = 0; i < 60 * motion.duration; i++) {
-      const staging = stage(motion.sample(i / 60));
+      const staging = pose(i / 60);
       const grips = perform(staging);
       const cos = Math.cos(staging.yaw),
         sin = Math.sin(staging.yaw);
-      const lines = (["left", "right"] as const).map((side) => {
+      for (const side of ["left", "right"] as const) {
         const elbow = point(`${side}LowerArm`);
         const { x: gx, y: gy, z: gz } = staging.arms[side]!.hand;
         gripError = Math.max(gripError, grips[side].distanceTo(new Vector3(gx, gy, -gz)));
@@ -123,86 +120,51 @@ describe("neutral performer", () => {
             if (y > 0.38) head = Math.min(head, Math.hypot(x / 0.15, (z + 0.03) / 0.18));
           }
         }
-        return forearm;
-      });
-      for (let q = 0; q <= 1; q += 0.05) {
-        const p = lines[0].at(q, new Vector3());
-        const nearest = lines[1].closestPointToPoint(p, true, new Vector3());
-        forearms = Math.min(forearms, p.distanceTo(nearest));
       }
     }
-    return { torso, head, forearms, gripError };
+    return { torso, head, gripError };
   }
 
-  it.each(patterns([]))(
-    "$id keeps the arms outside the torso, head and each other",
-    ({ graph }) => {
-      const { torso, head, forearms } = clearances(compileMotion(graph));
-      expect(torso).toBeGreaterThan(0.98);
-      expect(head).toBeGreaterThan(1.1);
-      expect(forearms).toBeGreaterThan(0.075);
-    }
-  );
+  it.each(patterns([]))("$id keeps the arms outside the torso and head", ({ graph }) => {
+    const { torso, head } = clearances(compileMotion(graph));
+    expect(torso).toBeGreaterThan(0.98);
+    expect(head).toBeGreaterThan(1.1);
+  });
 
-  // Two arms sharing one side of the body, along their whole visible length.
-  function meeting(motion: ReturnType<typeof compileMotion>) {
-    let gap = Infinity,
-      outside = Infinity;
-    for (let i = 0; i < 60 * motion.duration; i++) {
-      const targets = motion.sample(i / 60);
-      const staging = stage(targets);
-      const grips = perform(staging);
-      const over = targets.left!.under ? "right" : "left";
-      const under = targets.left!.under ? "left" : "right";
-      const arm = (side: "left" | "right") => {
-        const elbow = point(`${side}LowerArm`);
-        const upper = new Line3(point(`${side}UpperArm`).lerp(elbow, 0.35), elbow);
-        return [upper, new Line3(elbow, grips[side])];
-      };
-      const [outer, inner] = [arm(over), arm(under)];
-      for (const a of outer) {
-        for (const b of inner) {
-          for (const [line, other] of [
-            [a, b],
-            [b, a]
-          ]) {
-            for (let q = 0; q <= 1; q += 0.1) {
-              const p = line.at(q, new Vector3());
-              gap = Math.min(gap, p.distanceTo(other.closestPointToPoint(p, true, new Vector3())));
-            }
-          }
-        }
-      }
-      if (Math.abs(staging.arms.left!.stack) < 0.05) continue;
-      // Where the later forearm crosses the first arm, seen from the front or back.
-      const { start: a, end: b } = outer[1];
-      for (const { start: c, end: d } of inner) {
-        const cross = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
-        const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / cross;
-        const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / cross;
-        if (!(t >= 0 && t <= 1 && u >= 0 && u <= 1)) continue;
-        // The avatar faces -Z.
-        const outward = targets.left!.route > 0 ? -1 : 1;
-        const depth = a.z + t * (b.z - a.z) - (c.z + u * (d.z - c.z));
-        outside = Math.min(outside, outward * depth);
-      }
+  it.each(patterns([]))("$id moves the hands, elbows and poi without snapping", ({ id, graph }) => {
+    const motion = compileMotion(graph);
+    const pose = choreograph(motion);
+    const step = 1 / 240;
+    const count = Math.round(motion.duration * 240);
+    const tracks: Record<string, Vector3[]> = { hand: [], elbow: [], poi: [] };
+    for (let i = 0; i < count; i++) {
+      const staging = pose(i * step);
+      tracks.hand.push(perform(staging).right.clone());
+      tracks.elbow.push(point("rightLowerArm"));
+      const { x, y, z } = staging.arms.right!.head;
+      tracks.poi.push(new Vector3(x, y, z));
     }
-    return { gap, outside };
-  }
-
-  it.each(patterns([]).filter(({ id }) => id !== "reel"))(
-    "$id keeps the first arm against the body and the whole of both arms apart",
-    ({ graph }) => {
-      const { gap, outside } = meeting(compileMotion(graph));
-      expect(gap).toBeGreaterThan(0.08);
-      expect(outside).toBeGreaterThan(0.08);
-    }
-  );
+    // Peak jerk in world units/s³. The beat graph's own hands reach about 800, and stacking arms as
+    // they met used to reach 45,000.
+    const jerk = (track: Vector3[]) =>
+      Math.max(
+        ...track.map((p, i) => {
+          const at = (k: number) => track[(i + k + count) % count];
+          const change = at(2).clone().addScaledVector(at(1), -3).addScaledVector(p, 3).sub(at(-1));
+          return change.length() / step ** 3;
+        })
+      );
+    expect(jerk(tracks.hand)).toBeLessThan(400);
+    expect(jerk(tracks.poi)).toBeLessThan(1500);
+    // Elbows swing round quickly behind the head.
+    expect(jerk(tracks.elbow)).toBeLessThan(id === "high" || id === "diagonal" ? 2600 : 1000);
+  });
 
   it.each(patterns([]))("$id keeps the poi balls out of the torso", ({ graph }) => {
     const motion = compileMotion(graph);
+    const pose = choreograph(motion);
     for (let i = 0; i < 60 * motion.duration; i++) {
-      const { yaw, arms } = stage(motion.sample(i / 60));
+      const { yaw, arms } = pose(i / 60);
       for (const side of ["left", "right"] as const) {
         const { x, y, z } = arms[side]!.head;
         if (y > 0.2 || y < -0.75) continue;
@@ -213,8 +175,8 @@ describe("neutral performer", () => {
     }
   });
 
-  // Saved graphs can hold any cosmo, so the rig has to generalise past the menu. Forearm contact
-  // is not asserted here: hands do brush in the closer high-back timings.
+  // Saved graphs can hold any cosmo, so the rig has to generalise past the menu. Crossed arms may
+  // brush each other anywhere: smooth movement matters more.
   const variations = VALID_COSMO_PAIRS.flatMap(([a, b]) =>
     ([0, 1, 2, 3, 4] as const).flatMap((offset) =>
       (
@@ -236,13 +198,13 @@ describe("neutral performer", () => {
 
   it("reconstructs the same raw skeleton after seeking across a transfer", () => {
     const snapshot = () => {
-      pose(low.sample(0.8));
+      perform(both(0.8));
       vrm.scene.updateMatrixWorld(true);
       return Object.values(vrm.humanoid.rawHumanBones).map((b) => b.node.matrixWorld.toArray());
     };
     const first = snapshot();
-    pose(low.sample(2.2));
-    pose({ right: low.sample(3.9).right! });
+    perform(both(2.2));
+    perform(rightOnly(3.9));
     expect(snapshot()).toEqual(first);
   });
 });

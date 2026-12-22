@@ -3,8 +3,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createPerformer } from "./performer";
-import { sides, stage } from "./staging";
-import type { PerformerTargets } from "./patterns";
+import { sides, type Staging } from "./staging";
 
 export const views = ["Front", "Rear", "Overhead"] as const;
 export type View = (typeof views)[number];
@@ -121,10 +120,9 @@ export function createStage(canvas: HTMLCanvasElement, onOrbit: () => void) {
       // Rest the shadow under the soles once the avatar has its working scale.
       shadow.position.y = new T.Box3().setFromObject(vrm.scene, true).min.y - 0.002;
     },
-    draw(targets: PerformerTargets) {
+    draw(staging: Staging) {
       if (!performer) return "";
       let error = 0;
-      const staging = stage(targets);
       const grips = performer(staging);
       for (const side of sides) {
         const arm = staging.arms[side];
