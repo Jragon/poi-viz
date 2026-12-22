@@ -1,8 +1,7 @@
 import { embedPlanePoint } from "@/engine/planeProjection";
 import type { PlaneId, PlaneSide, Vec3 } from "@/engine/types";
 import { getPlaneSideOffset } from "@/engine/planeSide";
-import { ARM_REACH, SHOULDER_HEIGHT } from "../poi-performer/performer";
-import { sideSign, sides, smoothstep, type Side } from "../poi-performer/staging";
+import { sideSign, sides, smoothstep, type ArmHold, type Side } from "../poi-performer/staging";
 
 /**
  * Where the hands can go on each plane's circle, and how the chest opens to let them.
@@ -27,19 +26,28 @@ export interface Body {
   readonly mobility: number;
   /** Whether the feet may move, so the whole body can turn. */
   readonly step: boolean;
+  /** Hold both arms at full length. Each hand then sets its own circle size. */
+  readonly straight: boolean;
 }
 
+/** Shoulder joint to the middle of the grip with the arm straight, about 63 cm on this avatar. */
+export const ARM = 1.128;
+/** Height of the shoulder joints when they are relaxed. */
+const SHOULDER_HEIGHT = 0.15;
 /** Shoulder joint, out from the centre of the chest. */
 export const SHOULDER_WIDTH = 0.37;
 const offsets: Record<PlaneId, number> = { wall: 0.4, wheel: 0.42, floor: 0.1 };
 /** Roughly nipple height, just under the shoulders. */
-const CHEST_HEIGHT = SHOULDER_HEIGHT - 0.16;
+const CHEST_HEIGHT = SHOULDER_HEIGHT - 0.12;
 
 const rad = Math.PI / 180;
+
+/** How far the shoulder joint rises with the hand. `up` is the hand's height above it, in arms. */
+const shoulderRise = (up: number) => 0.1 * smoothstep(up, 0.3, 1);
 const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
 
 export function handPoint({ plane, side, angle }: Spot, size: number): Vec3 {
-  const r = size * ARM_REACH;
+  const r = size * ARM;
   const { x, y, z } = embedPlanePoint(plane, {
     x: r * Math.cos(angle * rad),
     y: r * Math.sin(angle * rad)
@@ -59,6 +67,32 @@ export function toChest({ x, y, z }: Vec3, turn: number): Vec3 {
   return { x: x * cos - z * sin, y, z: x * sin + z * cos };
 }
 
+/**
+ * Where a hand is with the chest turned this far. A straight arm keeps the hand's plane and angle, and
+ * pushes it out from the centre until the arm runs out.
+ */
+export function handAt(spot: Spot, side: Side, turn: number, body: Body): Vec3 {
+  if (!body.straight) return handPoint(spot, body.size);
+  const centre = handPoint(spot, 0);
+  const edge = handPoint(spot, 1 / ARM);
+  const way = { x: edge.x - centre.x, y: edge.y - centre.y, z: edge.z - centre.z };
+  // The shoulder joint, turned with the chest.
+  const across = sideSign(side) * SHOULDER_WIDTH;
+  const from = {
+    x: centre.x - across * Math.cos(turn * rad),
+    y: centre.y - SHOULDER_HEIGHT - shoulderRise(way.y),
+    z: centre.z + across * Math.sin(turn * rad)
+  };
+  const along = from.x * way.x + from.y * way.y + from.z * way.z;
+  const gap = from.x ** 2 + from.y ** 2 + from.z ** 2 - ARM ** 2;
+  const radius = -along + Math.sqrt(Math.max(0, along ** 2 - gap));
+  return handPoint(spot, radius / ARM);
+}
+const handsAt = (hands: Hands, turn: number, body: Body) => ({
+  left: handAt(hands.left, "left", turn, body),
+  right: handAt(hands.right, "right", turn, body)
+});
+
 export type Problem = "reach" | "behind" | "across" | "twist";
 export interface Strain {
   /** 0 or less is easy, 1 is the limit. */
@@ -73,18 +107,19 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export function armStrain(point: Vec3, side: Side, turn: number, mobility: number): Strain {
   const local = toChest(point, turn);
   const out = sideSign(side) * local.x - SHOULDER_WIDTH;
-  const up = local.y - SHOULDER_HEIGHT;
+  const level = local.y - SHOULDER_HEIGHT;
+  const up = level - shoulderRise(level / ARM);
   const distance = Math.hypot(out, up, local.z) || 1e-6;
-  const reach = distance / ARM_REACH;
+  const reach = distance / ARM;
   // A bent elbow lets the hand wrap further round than a straight arm can point.
-  const bend = 35 * (1 - smoothstep(reach, 0.75, 1));
+  const bend = 35 * (1 - smoothstep(reach, 0.65, 0.9));
   const raised = (1 + up / distance) / 2;
   const behind = Math.asin(-local.z / distance) / rad;
   const across = Math.asin(-out / distance) / rad;
   const crossingBack = smoothstep(behind, 0, 30);
   const strains: Strain[] = [
-    // The shoulder blade slides after the hand. The model's hands really get this far.
-    { problem: "reach", amount: past(reach, 1, 1.16) },
+    // The shoulder gives a few centimetres. Beyond that the hand simply stops short.
+    { problem: "reach", amount: past(reach, 0.98, 1.05) },
     {
       problem: "behind",
       amount: past(
@@ -121,7 +156,8 @@ export interface Verdict extends Strain {
   readonly side: Side | null;
 }
 
-export function judge(points: Readonly<Record<Side, Vec3>>, turn: number, body: Body): Verdict {
+export function judge(hands: Hands, turn: number, body: Body): Verdict {
+  const points = handsAt(hands, turn, body);
   let worst: Verdict = { ...twistStrain(turn, body), turn, side: null };
   for (const side of sides) {
     const strain = armStrain(points[side], side, turn, body.mobility);
@@ -136,22 +172,49 @@ const TURN_STEP = 4;
  * Opens the chest to wherever both arms are easiest. `near` is where the chest is now: it settles
  * ties, so the body does not swing round for nothing.
  */
-export function openChest(points: Readonly<Record<Side, Vec3>>, body: Body, near = 0): Verdict {
+export function openChest(hands: Hands, body: Body, near = 0): Verdict {
   const limit = body.step ? 180 : Math.min(120, 100 * body.mobility);
-  let best = { cost: Infinity, turn: 0 };
-  for (let offset = -limit; offset <= limit; offset += TURN_STEP) {
-    // Stepping can carry on round either way. Planted feet always come back to the front.
-    const turn = body.step ? near + offset : offset;
-    let cost = 0.12 * Math.abs(wrap(turn) / 90) + 0.05 * Math.abs((turn - near) / 90);
-    const twist = twistStrain(turn, body).amount;
-    cost += Math.max(0, twist + 0.2) ** 2;
+  function cost(turn: number) {
+    const points = handsAt(hands, turn, body);
+    let total = 0.12 * Math.abs(wrap(turn) / 90) + 0.05 * Math.abs((turn - near) / 90);
+    total += Math.max(0, twistStrain(turn, body).amount + 0.2) ** 2;
     for (const side of sides) {
       const { amount } = armStrain(points[side], side, turn, body.mobility);
-      cost += Math.max(0, amount + 0.4) ** 2;
+      total += Math.max(0, amount + 0.4) ** 2;
     }
-    if (cost < best.cost) best = { cost, turn };
+    return total;
   }
-  return judge(points, best.turn, body);
+  // Stepping can carry on round either way. Planted feet always come back to the front.
+  const middle = body.step ? near : 0;
+  let best = { cost: Infinity, turn: 0 };
+  const consider = (turn: number) => {
+    const next = cost(turn);
+    if (next < best.cost) best = { cost: next, turn };
+  };
+  for (let offset = -limit; offset <= limit; offset += TURN_STEP) consider(middle + offset);
+  for (let fine = TURN_STEP / 2; fine >= 0.25; fine /= 2) {
+    const { turn } = best;
+    if (Math.abs(turn - fine - middle) <= limit) consider(turn - fine);
+    if (Math.abs(turn + fine - middle) <= limit) consider(turn + fine);
+  }
+  return judge(hands, best.turn, body);
+}
+
+/**
+ * How a relaxed arm is held. The elbow hangs and the shoulder stays down, rising only for a hand well
+ * overhead. `chest` is the hand as the turned chest sees it.
+ */
+export function relaxedHold(chest: Vec3, straight: boolean): ArmHold {
+  const up = chest.y - SHOULDER_HEIGHT;
+  const overhead = smoothstep(up, 0.35, 1);
+  // Straight up or down, "down" says nothing about the elbow. It drifts out, and back or forward.
+  const forward = -0.45 + 0.95 * smoothstep(up, -0.5, 0.8);
+  return {
+    elbow: { x: 0.35, y: -1, z: forward },
+    lift: -0.07 + 0.3 * overhead,
+    slide: 0.22 * Math.tanh(1.5 * chest.z),
+    straight
+  };
 }
 
 export type Ease = "easy" | "stretch" | "no";

@@ -6,9 +6,11 @@ import { sides, sideSign, smoothstep, type Side, type StagedArm } from "../poi-p
 import {
   circlesFor,
   ease,
+  handAt,
   handPoint,
   judge,
   openChest,
+  relaxedHold,
   toChest,
   type Body,
   type Ease,
@@ -39,8 +41,6 @@ const TWIST_BEFORE_STEP = 35;
 const PICK_RADIUS = 34;
 
 const toScene = ({ x, y, z }: Vec3) => new T.Vector3(x, y, -z);
-const circlePoint = (circle: Omit<Spot, "angle">, i: number, size: number) =>
-  handPoint({ ...circle, angle: (360 * i) / SAMPLES }, size);
 
 /** A name floating beside a circle, so four overlapping rings stay readable. */
 function createLabel(text: string) {
@@ -73,6 +73,19 @@ const labelText = ({ plane, side }: Omit<Spot, "angle">) =>
     : plane === "wall"
       ? "Wall"
       : "Horizontal";
+
+/** A closed curve that keeps one tube ring per sample, so each colour stays at its own spot. */
+class SampledLoop extends T.CatmullRomCurve3 {
+  constructor(points: T.Vector3[]) {
+    super(points, true);
+  }
+  override getPointAt(u: number, target?: T.Vector3) {
+    return this.getPoint(u, target);
+  }
+  override getTangentAt(u: number, target?: T.Vector3) {
+    return this.getTangent(u, target);
+  }
+}
 
 export function createReachStage(
   canvas: HTMLCanvasElement,
@@ -131,50 +144,72 @@ export function createReachStage(
   let last: number | undefined;
   let frame = 0;
   let ringKey = "";
+  let ringTurn: number | null = null;
+  let colours: T.Color[][] = [];
 
-  function solve(points: Record<Side, Vec3>, { body, turn: fixed }: ReachState): Verdict {
-    return fixed === null ? openChest(points, body, turn) : judge(points, fixed, body);
-  }
-  const targets = ({ hands, body }: ReachState) => ({
-    left: handPoint(hands.left, body.size),
-    right: handPoint(hands.right, body.size)
-  });
+  const solve = ({ hands, body, turn: fixed }: ReachState, near = turn): Verdict =>
+    fixed === null ? openChest(hands, body, near) : judge(hands, fixed, body);
 
   /** Colours the active hand's circles by how each spot would feel with the other hand as it is. */
-  function drawRings(next: ReachState) {
+  function colourRings(next: ReachState) {
     const { hands, active, body, circles } = next;
     const other = active === "left" ? "right" : "left";
     const key = JSON.stringify([active, hands[other], body, circles, next.turn]);
     if (key === ringKey) return;
     ringKey = key;
+    ringTurn = null;
+    colours = circles.map((circle) =>
+      Array.from({ length: SAMPLES }, (_, i) => {
+        const spot = { ...circle, angle: (360 * i) / SAMPLES };
+        // Judge every spot from the same start, so the colours do not depend on the last pose.
+        return EASE[ease(solve({ ...next, hands: { ...hands, [active]: spot } }, 0))];
+      })
+    );
+  }
+
+  /**
+   * Draws the circles for the chest as it is now. A straight arm swings round its own shoulder, so
+   * its circles move with the chest but stay round.
+   */
+  function drawRings({ hands, active, body, circles }: ReachState) {
+    if (ringTurn !== null && (!body.straight || Math.abs(ringTurn - turn) < 0.1)) return;
+    ringTurn = turn;
     for (const child of [...rings.children] as T.Mesh[]) {
       child.geometry.dispose();
       (child.material as T.Material).dispose();
       rings.remove(child);
     }
-    const fixed = handPoint(hands[other], body.size);
-    for (const circle of circles) {
-      labels[labelText(circle)].position.copy(
-        toScene(handPoint({ ...circle, angle: LABEL_ANGLE[circle.plane] }, body.size + 0.09))
-      );
-      const points = Array.from({ length: SAMPLES }, (_, i) => circlePoint(circle, i, body.size));
-      const curve = new T.CatmullRomCurve3(points.map(toScene), true);
-      const tube = new T.TubeGeometry(curve, SAMPLES, 0.011, 8, true);
-      const colours = points.map((point) => {
-        const both = { [active]: point, [other]: fixed } as Record<Side, Vec3>;
-        const verdict = next.turn === null ? openChest(both, body) : judge(both, next.turn, body);
-        return EASE[ease(verdict)];
-      });
+    // The other hand's own circle, faintly in its colour.
+    const other = active === "left" ? "right" : "left";
+    const path = Array.from({ length: SAMPLES }, (_, i) =>
+      toScene(handAt({ ...hands[other], angle: (360 * i) / SAMPLES }, other, turn, body))
+    );
+    rings.add(
+      new T.Mesh(
+        new T.TubeGeometry(new SampledLoop(path), SAMPLES, 0.005, 6, true),
+        new T.MeshBasicMaterial({ color: HAND[other], transparent: true, opacity: 0.45 })
+      )
+    );
+    circles.forEach((circle, c) => {
+      const at = (angle: number) => toScene(handAt({ ...circle, angle }, active, turn, body));
+      const middle = toScene(handPoint({ ...circle, angle: 0 }, 0));
+      labels[labelText(circle)].position
+        .copy(at(LABEL_ANGLE[circle.plane]))
+        .sub(middle)
+        .multiplyScalar(1.09)
+        .add(middle);
+      const points = Array.from({ length: SAMPLES }, (_, i) => at((360 * i) / SAMPLES));
+      const tube = new T.TubeGeometry(new SampledLoop(points), SAMPLES, 0.011, 8, true);
       const colour = new Float32Array(tube.attributes.position.count * 3);
       // TubeGeometry lays out one ring of nine vertices per sample.
       for (let v = 0; v < colour.length / 3; v++)
-        colours[Math.floor(v / 9) % SAMPLES].toArray(colour, v * 3);
+        colours[c][Math.floor(v / 9) % SAMPLES].toArray(colour, v * 3);
       tube.setAttribute("color", new T.BufferAttribute(colour, 3));
       rings.add(new T.Mesh(tube, new T.MeshBasicMaterial({ vertexColors: true })));
-    }
+    });
   }
 
-  function arm(side: Side, hand: Vec3, chest: Vec3): StagedArm {
+  function arm(side: Side, hand: Vec3, chest: Vec3, straight: boolean): StagedArm {
     const own = sideSign(side) * chest.x;
     return {
       hand,
@@ -182,7 +217,8 @@ export function createReachStage(
       across: smoothstep(-own, -0.5, 0.5),
       height: smoothstep(hand.y, -0.3, 0.3),
       route: Math.tanh(4 * chest.z),
-      stack: 0
+      stack: 0,
+      hold: relaxedHold(chest, straight)
     };
   }
 
@@ -195,13 +231,16 @@ export function createReachStage(
     const arms = Object.fromEntries(
       sides.map((side) => [
         side,
-        arm(side, toChest(points[side], step), toChest(points[side], turn))
+        arm(side, toChest(points[side], step), toChest(points[side], turn), body.straight)
       ])
     );
-    performer!({ yaw: T.MathUtils.degToRad(turn - step), arms });
+    const grips = performer!({ yaw: T.MathUtils.degToRad(turn - step), arms });
     feet.rotation.y = -T.MathUtils.degToRad(step);
+    feet.updateMatrixWorld(true);
     for (const side of sides) {
-      handles[side].mesh.position.copy(toScene(points[side]));
+      // A straight arm carries its marker. Otherwise the marker shows where the hand should be.
+      if (body.straight) feet.localToWorld(handles[side].mesh.position.copy(grips[side]));
+      else handles[side].mesh.position.copy(toScene(points[side]));
       handles[side].halo.visible = side === state!.active;
     }
   }
@@ -211,10 +250,17 @@ export function createReachStage(
     if (!performer || !state) return;
     const dt = last === undefined ? 1 / 60 : Math.min(0.05, (now - last) / 1000);
     last = now;
-    const goal = targets(state);
+    // The body is heavier than the hands, so it follows more slowly.
+    const { turn: wanted } = solve(state);
+    turn += (wanted - turn) * (1 - Math.exp(-dt / 0.13));
+    const { hands, body } = state;
+    const goal = {
+      left: handAt(hands.left, "left", turn, body),
+      right: handAt(hands.right, "right", turn, body)
+    };
     shown ??= goal;
     const follow = 1 - Math.exp(-dt / 0.07);
-    let moving = 0;
+    let moving = Math.abs(wanted - turn) / 100;
     for (const side of sides) {
       const from = shown[side];
       const to = goal[side];
@@ -225,11 +271,8 @@ export function createReachStage(
         z: from.z + (to.z - from.z) * follow
       };
     }
-    // The body is heavier than the hands, so it follows more slowly.
-    const { turn: wanted } = solve(goal, state);
-    moving = Math.max(moving, Math.abs(wanted - turn) / 100);
-    turn += (wanted - turn) * (1 - Math.exp(-dt / 0.13));
     pose(shown, state);
+    drawRings(state);
     render();
     if (moving > 1e-4) wake();
     else last = undefined;
@@ -267,13 +310,12 @@ export function createReachStage(
     if (!dragging || !state) return;
     event.stopImmediatePropagation();
     const at = pointer(event);
-    const { size } = state.body;
-    const here = handPoint(state.hands[dragging], size);
+    const here = handAt(state.hands[dragging], dragging, turn, state.body);
     let best: { cost: number; spot: Spot } | undefined;
     for (const circle of state.circles) {
       for (let angle = 0; angle < 360; angle += 3) {
         const spot = { ...circle, angle };
-        const point = handPoint(spot, size);
+        const point = handAt(spot, dragging, turn, state.body);
         const { x, y } = onScreen(point);
         // Circles overlap on screen. Prefer to carry on from where the hand already is.
         const jump = Math.hypot(point.x - here.x, point.y - here.y, point.z - here.z);
@@ -318,9 +360,9 @@ export function createReachStage(
     /** Shows a new state and says how it feels. */
     show(next: ReachState): Verdict {
       state = next;
-      drawRings(next);
+      colourRings(next);
       wake();
-      return solve(targets(next), next);
+      return solve(next);
     },
     dispose() {
       cancelAnimationFrame(frame);

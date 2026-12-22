@@ -39,9 +39,22 @@ interface ArmCues {
   readonly stack: number;
 }
 
+/** Sets how an arm is held directly, instead of leaving it to the wrap cues. */
+export interface ArmHold {
+  /** Which way the elbow points, in the turned chest: out to the arm's own side, up, forward. */
+  readonly elbow: Vec3;
+  /** Radians the shoulder rises, or sinks when negative. */
+  readonly lift: number;
+  /** Radians the shoulder blade slides forward, or back when negative. */
+  readonly slide: number;
+  /** Keep the arm at full length, pointing at the hand target. */
+  readonly straight: boolean;
+}
+
 export interface StagedArm extends Omit<ArmCues, "x" | "y" | "z"> {
   readonly hand: Vec3;
   readonly head: Vec3;
+  readonly hold?: ArmHold;
 }
 
 export interface Staging {

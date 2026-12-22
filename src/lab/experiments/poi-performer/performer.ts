@@ -1,5 +1,5 @@
 import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
-import { Matrix4, MathUtils, Vector3 as V, type Object3D } from "three";
+import { Matrix4, MathUtils, Quaternion, Vector3 as V, type Object3D } from "three";
 import { buildVrmRigProfile } from "../vrm-rig/vrmRigProfile";
 import { sideSign, type Side, type StagedArm, type Staging } from "./staging";
 
@@ -44,6 +44,18 @@ function hinge(base: V, target: V, first: number, second: number, pole: V) {
   const proximal = ray.clone().multiplyScalar(along).addScaledVector(normal.normalize(), radius);
   return { proximal, distal: ray.multiplyScalar(d).sub(proximal) };
 }
+
+/** The same aim with half the twist left out, so the sleeve does not wring at the shoulder. */
+function aimSoftly(bone: Object3D, rest: V, axis: V, roll: V) {
+  const local = axis.clone().transformDirection(bone.parent!.matrixWorld.clone().invert());
+  const swing = new Quaternion().setFromUnitVectors(rest.clone().normalize(), local);
+  aim(bone, rest, axis, roll);
+  bone.quaternion.slerp(swing, 0.5);
+  bone.updateWorldMatrix(false, true);
+}
+
+/** A hair short of locked, which keeps the elbow's direction defined. */
+const STRAIGHT = 0.9985;
 
 const FLOOR_STANCE = 0.27;
 /** World height of the shoulder sockets. The graph's lanes are measured from the origin. */
@@ -122,37 +134,45 @@ export function createPerformer(vrm: VRM) {
       aim(shin, foot.position, support.distal, new V(0.24 * s, 0, -1));
       aim(foot, down, down, new V(0.13 * s, 0, -1));
 
+      const hold = staged?.hold;
       const { across, height, route } = staged ?? { across: 0, height: 0, route: 1 };
       // The shoulder girdle leads the wrap: forward in front, back behind, up for a high hand.
       shoulder.rotation.set(
         0,
-        s * route * across * (route > 0 ? 0.42 : 0.3),
-        s * (staged ? 0.3 * height + 0.06 * across : -0.04)
+        s * (hold ? hold.slide : route * across * (route > 0 ? 0.42 : 0.3)),
+        s * (hold ? hold.lift : staged ? 0.3 * height + 0.06 * across : -0.04)
       );
       shoulder.updateWorldMatrix(true, true);
 
       const curl = staged ? 1 : 0.25;
       for (const joint of fingers) joint.rotation.z = -s * 1.15 * curl;
       thumb.rotation.y = -s * 0.7 * curl;
-      hand.rotation.y = staged ? 0.2 * (staged.head.x - staged.hand.x) : 0;
-      hand.rotation.z = staged ? -s * (0.25 - 0.14 * (staged.head.y - staged.hand.y)) : 0;
+      hand.rotation.y = staged && !hold ? 0.2 * (staged.head.x - staged.hand.x) : 0;
+      hand.rotation.z = hold
+        ? -s * 0.06
+        : staged
+          ? -s * (0.25 - 0.14 * (staged.head.y - staged.hand.y))
+          : 0;
 
       const grip = staged
         ? new V(staged.hand.x, staged.hand.y, -staged.hand.z)
         : new V(0.5 * s, -0.86, -0.1).applyAxisAngle(up, -yaw * 0.8);
       const socket = position(upper);
       const compact = 1 - MathUtils.smoothstep(grip.distanceTo(socket), 0.3, 0.7);
-      const { x, y, z } = staged ? elbowPole(staged, compact) : new V(0.3, 0, -1);
+      const { x, y, z } = hold
+        ? hold.elbow
+        : staged
+          ? elbowPole(staged, compact)
+          : new V(0.3, 0, -1);
       const pole = new V(s * x, y, -z).applyAxisAngle(up, -yaw);
       const toExit = hand.position.clone().add(exit.clone().applyQuaternion(hand.quaternion));
-      const { proximal, distal } = hinge(
-        socket,
-        grip,
-        arm.upperArmLength * scale,
-        toExit.length() * scale,
-        pole
-      );
-      aim(upper, lower.position, proximal, distal);
+      const forearm = toExit.length() * scale;
+      if (hold?.straight) {
+        const length = STRAIGHT * (arm.upperArmLength * scale + forearm);
+        grip.sub(socket).setLength(length).add(socket);
+      }
+      const { proximal, distal } = hinge(socket, grip, arm.upperArmLength * scale, forearm, pole);
+      (hold ? aimSoftly : aim)(upper, lower.position, proximal, distal);
       aim(lower, toExit, distal, proximal.clone().negate());
       return hand.localToWorld(exit.clone());
     };

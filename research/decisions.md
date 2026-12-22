@@ -739,6 +739,8 @@ forward. How the body should open for them was a guess.
 - Planes are named from the performer facing forward, never from the camera. Wall A is in front, horizontal
   A is above, and wheel A is the right of the body, matching the engine's plane normals.
 - Joint limits are estimates with a mobility control. They stay in the lab until tried by hand.
+- Hold arms relaxed, with elbows and shoulders down, and offer fully straight arms. Straight arms set their
+  own circle size, because one fixed circle cannot keep both arms straight while the chest opens.
 - The avatar scene moves to a module both labs share. Mel playback, the engine and saved data are
   unchanged.
 

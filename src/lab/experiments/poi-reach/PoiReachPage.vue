@@ -33,6 +33,7 @@ const active = ref<Side>("right");
 const size = ref(1);
 const mobility = ref(1);
 const step = ref(false);
+const straight = ref(true);
 const auto = ref(true);
 const turn = ref(0);
 const view = ref<View | null>("Angle");
@@ -72,17 +73,21 @@ function usePreset({ left, right }: (typeof presets)[number]) {
 const state = computed(() => ({
   hands: { left: hands.left, right: hands.right },
   active: active.value,
-  body: { size: size.value, mobility: mobility.value, step: step.value },
+  body: { size: size.value, mobility: mobility.value, step: step.value, straight: straight.value },
   turn: auto.value ? null : turn.value,
   circles: circlesFor(planeSides[active.value].wall, planeSides[active.value].floor)
 }));
+function show(next: typeof state.value) {
+  if (!stage) return;
+  verdict.value = stage.show(next);
+  // Stepping can wind the turn past a full circle. The slider shows where the chest faces.
+  const { turn: opened } = verdict.value;
+  if (auto.value) turn.value = Math.round(opened - 360 * Math.round(opened / 360));
+}
 watch(
   state,
   (next) => {
-    if (!stage) return;
-    verdict.value = stage.show(next);
-    if (auto.value)
-      turn.value = Math.round(((((verdict.value.turn + 180) % 360) + 360) % 360) - 180);
+    show(next);
   },
   { flush: "post" }
 );
@@ -90,7 +95,8 @@ watch(
 /** Carries both hands round their own circles, keeping the gap you set between them. */
 function spin(now: number) {
   if (last !== undefined) {
-    const by = (now - last) * 0.09;
+    // A background tab stops drawing. Carry on from there instead of leaping ahead.
+    const by = Math.min(50, now - last) * 0.09;
     for (const side of sides) {
       const way = side === "left" && opposite.value ? -1 : 1;
       hands[side] = { ...hands[side], angle: (hands[side].angle + way * by + 360) % 360 };
@@ -142,8 +148,7 @@ onMounted(async () => {
       move: place
     });
     await stage.load();
-    verdict.value = stage.show(state.value);
-    turn.value = verdict.value.turn;
+    show(state.value);
     ready.value = true;
   } catch (e) {
     error.value = String(e);
@@ -232,6 +237,7 @@ onBeforeUnmount(() => {
 
       <section>
         <h2>Body</h2>
+        <label class="check"><input v-model="straight" type="checkbox" />Straight arms</label>
         <label class="check"><input v-model="auto" type="checkbox" />Open the chest for me</label>
         <label>
           <span
@@ -248,9 +254,17 @@ onBeforeUnmount(() => {
         <label class="check"><input v-model="step" type="checkbox" />Feet can step</label>
         <label>
           <span
-            >Circle size <output>{{ size.toFixed(2) }} arms</output></span
+            >Circle size
+            <output>{{ straight ? "set by the arms" : `${size.toFixed(2)} arms` }}</output></span
           >
-          <input v-model.number="size" type="range" min="0.5" max="1.4" step="0.05" />
+          <input
+            v-model.number="size"
+            type="range"
+            min="0.5"
+            max="1.4"
+            step="0.05"
+            :disabled="straight"
+          />
         </label>
         <label>
           <span
