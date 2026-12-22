@@ -57,6 +57,7 @@ watch(
           <RouterLink to="/authoring" :class="navItemClasses(route.path === '/authoring')">
             Authoring
           </RouterLink>
+          <RouterLink to="/lab/poi-performer" :class="navItemClasses(false)">Performer</RouterLink>
           <details ref="labMenu" class="group relative flex-1 sm:flex-none">
             <summary
               class="list-none cursor-pointer marker:content-none"
