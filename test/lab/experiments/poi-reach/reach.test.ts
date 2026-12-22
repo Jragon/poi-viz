@@ -205,4 +205,24 @@ describe("straight arms", () => {
     }
     expect(relaxedHold({ x: 0.4, y: 1.2, z: 0 }, false).lift).toBeGreaterThan(0.1);
   });
+
+  it.each([true, false])(
+    "never lines the elbow up with the arm in a spin, straight %s",
+    (straight) => {
+      for (const plane of ["wheel", "wall"] as const)
+        for (const apart of [0, 180])
+          for (let angle = 0; angle < 360; angle += 3) {
+            const hand = spot(plane, angle);
+            const { turn } = open(spot(plane, angle + apart), hand, { straight });
+            const at = handAt(hand, "right", turn, { ...body, straight });
+            const { x, y, z } = shoulderAt("right", turn);
+            const arm = toChest({ x: at.x - x, y: at.y - y, z: at.z - z }, turn);
+            const { elbow } = relaxedHold(toChest(at, turn), straight);
+            const dot = arm.x * elbow.x + arm.y * elbow.y + arm.z * elbow.z;
+            const lengths = Math.hypot(arm.x, arm.y, arm.z) * Math.hypot(elbow.x, elbow.y, elbow.z);
+            // At least 8 degrees apart. Any closer and the elbow whips round as the arm passes.
+            expect(Math.abs(dot / lengths)).toBeLessThan(Math.cos((8 * Math.PI) / 180));
+          }
+    }
+  );
 });

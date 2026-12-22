@@ -39,6 +39,9 @@ interface ArmCues {
   readonly stack: number;
 }
 
+/** How much of its full length a straight arm uses. The rest is slack, about 20 degrees at the elbow. */
+export const STRAIGHT = 0.985;
+
 /** Sets how an arm is held directly, instead of leaving it to the wrap cues. */
 export interface ArmHold {
   /** Which way the elbow points, in the turned chest: out to the arm's own side, up, forward. */
@@ -47,7 +50,7 @@ export interface ArmHold {
   readonly lift: number;
   /** Radians the shoulder blade slides forward, or back when negative. */
   readonly slide: number;
-  /** Keep the arm at full length, pointing at the hand target. */
+  /** Keep the arm at its long, straight length, pointing at the hand target. */
   readonly straight: boolean;
 }
 

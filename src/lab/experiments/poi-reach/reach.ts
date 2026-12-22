@@ -1,6 +1,13 @@
 import { embedPlanePoint } from "@/engine/planeProjection";
 import type { PlaneId, PlaneSide, Vec3 } from "@/engine/types";
-import { sideSign, sides, smoothstep, type ArmHold, type Side } from "../poi-performer/staging";
+import {
+  sideSign,
+  sides,
+  smoothstep,
+  STRAIGHT,
+  type ArmHold,
+  type Side
+} from "../poi-performer/staging";
 
 /**
  * Where the hands can go on each plane's circle, and how the chest opens to let them.
@@ -37,8 +44,8 @@ export interface Body {
   readonly straight: boolean;
 }
 
-/** Shoulder joint to the middle of the grip with the arm straight, about 63 cm on this avatar. */
-export const ARM = 1.128;
+/** Shoulder joint to the middle of the grip with the arm locked, about 63 cm on this avatar. */
+export const ARM = 1.13;
 /** Height of the shoulder joints when they are relaxed. */
 const SHOULDER_HEIGHT = 0.15;
 /** Shoulder joint, out from the centre of the chest. */
@@ -123,7 +130,7 @@ const SOFT = 0.97;
 
 /** How far out from the centre of its circle a hand gets, in arm lengths, keeping its plane and angle. */
 function radiusAt(spot: Spot, side: Side, turn: number, { size, straight }: Body): number {
-  const arm = straight ? ARM : SOFT * ARM;
+  const arm = (straight ? STRAIGHT : SOFT) * ARM;
   const centre = handPoint(spot, side, 0);
   const edge = handPoint(spot, side, 1 / ARM);
   const way = { x: edge.x - centre.x, y: edge.y - centre.y, z: edge.z - centre.z };
@@ -276,19 +283,24 @@ export function openChest(hands: Hands, body: Body, near = 0): Verdict {
   return judge(hands, best.turn, body);
 }
 
+/** Elbow directions for a low and a high hand: out to the arm's side, up and forward. */
+const ELBOW = { low: { x: -0.1, y: -1, z: -0.3 }, high: { x: 0.6, y: -0.2, z: 0.3 } };
+
 /**
- * How a relaxed arm is held. The elbow hangs and the shoulder stays down, rising only for a hand well
+ * How a relaxed arm is held. The shoulder stays down and a little forward, rising only for a hand well
  * overhead. `chest` is the hand as the turned chest sees it.
+ *
+ * The elbow hangs. Its direction must never line up with the arm, or it whips round as the arm passes.
+ * These lean slightly in and back for a low hand, and out for a high one, clear of where arms go.
  */
 export function relaxedHold(chest: Vec3, straight: boolean): ArmHold {
-  const up = chest.y - SHOULDER_HEIGHT;
-  const overhead = smoothstep(up, 0.35, 1);
-  // Straight up or down, "down" says nothing about the elbow. It drifts out, and back or forward.
-  const forward = -0.45 + 0.95 * smoothstep(up, -0.5, 0.8);
+  const up = (chest.y - SHOULDER_HEIGHT) / ARM;
+  const { low, high } = ELBOW;
+  const t = smoothstep(up, -0.4, 1);
   return {
-    elbow: { x: 0.35, y: -1, z: forward },
-    lift: -0.07 + 0.3 * overhead,
-    slide: 0.22 * Math.tanh(1.5 * chest.z),
+    elbow: { x: lerp(low.x, high.x, t), y: lerp(low.y, high.y, t), z: lerp(low.z, high.z, t) },
+    lift: -0.07 + 0.26 * smoothstep(up, 0.1, 1),
+    slide: 0.05 + 0.14 * Math.tanh(1.5 * chest.z),
     straight
   };
 }

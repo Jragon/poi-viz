@@ -44,11 +44,14 @@ depends on how you reached a pose. Pattern playback needs a whole-loop plan inst
 
 Arms are held relaxed. The elbow hangs, and the shoulder stays down unless the hand goes well overhead.
 Half the upper arm's twist is left out, so the sleeve does not wring. Mel playback keeps its own arm cues.
+The elbow's direction is kept clear of the arm's own line, because an elbow that points along the arm whips
+round as the arm passes. In a relaxed wheel spin it stays within about 11 cm behind the shoulder.
 
 A relaxed hand goes out to the circle size, or less where the arm runs out. The circle flattens there. The
 chest opens towards the full circle when it can.
 
-With straight arms on, each hand keeps its plane and angle and moves out until its arm is at full length.
+With straight arms on, each hand keeps its plane and angle and moves out until its arm is nearly
+at full length. About 20 degrees of slack stays in the elbow.
 The arm swings round its own shoulder, so its circle stays round but moves with the chest. The other hand's
 circle is drawn faintly. Hands stay within about 5 cm of their circles, because the shoulder joint also moves
 a little.
@@ -59,7 +62,7 @@ Circle colours show how each spot would feel for the selected hand with the othe
 
 The poi keeps to its own plane beside the hand's, about 11 cm away. When the shoulder is off the hand's plane
 the arm slants, so a poi folding back past it leans out round the arm. With straight arms
-the middle of the poi stays at least 9 cm from the middle of the arm. Spin turns each poi a whole number of times per circle, which makes flowers and
+the middle of the poi stays at least 7 cm from the middle of the arm. Spin turns each poi a whole number of times per circle, which makes flowers and
 extensions.
 
 ## Known limits
@@ -68,4 +71,5 @@ extensions.
 - Arms and poi are not checked against the head, the torso or each other. On the wall, a poi behind the arm
   can go through the chest.
 - A bent elbow hangs off the line to the shoulder, so a folding poi can still touch it.
+- A real spinner scoops the arms to make room for a poi inside them. Here only the poi leans.
 - With both hands straight back, no chest turn helps. The chest picks a side and can swing suddenly.

@@ -1,7 +1,7 @@
 import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import { Matrix4, MathUtils, Quaternion, Vector3 as V, type Object3D } from "three";
 import { buildVrmRigProfile } from "../vrm-rig/vrmRigProfile";
-import { sideSign, type Side, type StagedArm, type Staging } from "./staging";
+import { sideSign, STRAIGHT, type Side, type StagedArm, type Staging } from "./staging";
 
 const position = (bone: Object3D) => bone.getWorldPosition(new V());
 const front = new V(0, 0, -1); // VRM 0.x normalized T-pose
@@ -53,9 +53,6 @@ function aimSoftly(bone: Object3D, rest: V, axis: V, roll: V) {
   bone.quaternion.slerp(swing, 0.5);
   bone.updateWorldMatrix(false, true);
 }
-
-/** A hair short of locked, which keeps the elbow's direction defined. */
-const STRAIGHT = 0.9985;
 
 const FLOOR_STANCE = 0.27;
 /** World height of the shoulder sockets. The graph's lanes are measured from the origin. */
