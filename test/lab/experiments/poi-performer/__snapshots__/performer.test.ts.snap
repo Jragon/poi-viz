@@ -1,5 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`neutral performer > 'bennis' retains Mel's complete movement 1`] = `"f1c2b8fe9421692622641ad5ab22cc7c363d43cc64842bae0d99439926c784f4"`;
+
 exports[`neutral performer > 'diagonal' retains Mel's complete movement 1`] = `"685f82e2cf83cd9b1023cfd9a4e58a8457983c8f8735c88aa8a5549c0149b8a3"`;
 
 exports[`neutral performer > 'high' retains Mel's complete movement 1`] = `"c2c882ab1e24364448eccad201f1bc1d792834c1a35a8dd0ede78e81ca261ff9"`;

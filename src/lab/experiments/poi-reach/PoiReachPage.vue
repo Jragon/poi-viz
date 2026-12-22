@@ -174,7 +174,7 @@ onBeforeUnmount(() => {
   <main class="poi-reach" aria-label="Poi reach">
     <canvas ref="canvas" aria-label="Performer with a circle for each plane" />
     <header>
-      <RouterLink to="/" aria-label="Back to visualizer" title="Back to visualizer">
+      <RouterLink to="/lab/poi-performer" aria-label="Back to performer" title="Back to performer">
         <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
       </RouterLink>
       <h1>Poi reach</h1>

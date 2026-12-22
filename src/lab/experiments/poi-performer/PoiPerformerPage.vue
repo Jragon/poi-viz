@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import FrameStableSelect from "@/components/FrameStableSelect.vue";
+import type { PlaneId } from "@/engine/types";
 import { usePatternRegistry } from "@/patterns/usePatternRegistry";
 import { compileMotion, patterns } from "./patterns";
 import type { View } from "./scene";
@@ -24,14 +25,18 @@ const hand = ref<"both" | "left" | "right">("both");
 const view = ref<View | null>("Front");
 const playing = ref(true);
 const mel = computed(() => selected.value.source.kind === "beat-graph");
-const beatSpeed = ref(1);
-const planeSpeed = ref(0.5);
-const speed = computed({
-  get: () => (mel.value ? beatSpeed : planeSpeed).value,
-  set: (value: number) => {
-    const preference = mel.value ? beatSpeed : planeSpeed;
-    preference.value = value;
-  }
+const speed = ref(1);
+/** Where to play patterns that stay on one plane. Null leaves each on the plane it was saved with. */
+const movedTo = ref<PlaneId | null>(null);
+const planes = computed(() => {
+  const saved = motion.value.plane;
+  const choice = (label: string, id: PlaneId, move: PlaneId | null = id) => ({ label, id, move });
+  return [
+    choice("Wall", "wall"),
+    choice("Wheel", "wheel"),
+    // Hands on a horizontal plane keep having to pass the body, so nothing is moved there.
+    ...(saved === "floor" ? [choice("Horizontal", "floor", null)] : [])
+  ];
 });
 const time = ref(0);
 const ready = ref(false);
@@ -40,14 +45,14 @@ const poseWarning = ref("");
 const motion = computed(() => {
   try {
     const { source } = selected.value;
-    if (source.kind !== "beat-graph") return { ...planReach(source), error: "" };
+    if (source.kind !== "beat-graph") return { ...planReach(source, movedTo.value), error: "" };
     const { graph } = source;
     const mel = compileMotion(graph);
     return {
       bounds: undefined,
+      plane: null,
       duration: mel.duration,
       warnings: mel.warnings,
-      scale: 1,
       hands: graph.tracks.map((track) => track.hand),
       ticks: Array.from(
         { length: graph.cycleSteps - 1 },
@@ -59,13 +64,13 @@ const motion = computed(() => {
   } catch (e) {
     return {
       bounds: undefined,
+      plane: null,
       error: String(e),
       duration: 0,
       warnings: [],
       pose: null,
       hands: [] as (typeof sides)[number][],
-      ticks: [],
-      scale: 1
+      ticks: []
     };
   }
 });
@@ -97,6 +102,11 @@ watch(selected, () => {
   stage?.setBounds(bounds);
   hand.value = hands.length === 1 ? hands[0] : "both";
   time.value = 0;
+  refresh();
+});
+// The loop keeps its length on another plane, so it can carry on from where it is.
+watch(movedTo, () => {
+  stage?.setBounds(motion.value.bounds);
   refresh();
 });
 function seek(event: Event) {
@@ -139,10 +149,7 @@ onBeforeUnmount(() => {
           ><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg
         ></RouterLink>
         <div>
-          <h1>
-            Poi performer
-            <span v-if="motion.scale < 0.995"> · Fit {{ Math.round(motion.scale * 100) }}%</span>
-          </h1>
+          <h1>Poi performer</h1>
           <label class="picker"
             ><FrameStableSelect v-model="id" :options="options" aria-label="Pattern" /><svg
               viewBox="0 0 24 24"
@@ -167,17 +174,29 @@ onBeforeUnmount(() => {
       </aside>
     </section>
     <footer>
-      <div class="hands" role="group" :aria-label="mel ? 'Active hands' : 'Visible poi'">
-        <small v-if="!mel">Show poi</small>
-        <button
-          v-for="h in ['left', 'both', 'right'] as const"
-          :key="h"
-          :aria-pressed="hand === h"
-          :disabled="h === 'both' ? motion.hands.length !== 2 : !motion.hands.includes(h)"
-          @click="hand = h"
-        >
-          <i v-if="h !== 'both'" :class="h" />{{ h }}
-        </button>
+      <div class="options">
+        <div class="hands" role="group" :aria-label="mel ? 'Active hands' : 'Visible poi'">
+          <small v-if="!mel">Show poi</small>
+          <button
+            v-for="h in ['left', 'both', 'right'] as const"
+            :key="h"
+            :aria-pressed="hand === h"
+            :disabled="h === 'both' ? motion.hands.length !== 2 : !motion.hands.includes(h)"
+            @click="hand = h"
+          >
+            <i v-if="h !== 'both'" :class="h" />{{ h }}
+          </button>
+        </div>
+        <div v-if="motion.plane" class="segment" role="group" aria-label="Plane">
+          <button
+            v-for="p in planes"
+            :key="p.id"
+            :aria-pressed="(movedTo ?? motion.plane) === p.id"
+            @click="movedTo = p.move"
+          >
+            {{ p.label }}
+          </button>
+        </div>
       </div>
       <div v-if="motion.pose" class="player">
         <button class="play" :aria-label="playing ? 'Pause' : 'Play'" @click="playing = !playing">
@@ -213,7 +232,12 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <small>Drag to orbit · Right-drag to pan · Scroll to zoom</small>
+      <small
+        >Drag to orbit · Right-drag to pan · Scroll to zoom ·
+        <RouterLink class="reach" to="/lab/poi-reach"
+          >Try single poses in Poi Reach</RouterLink
+        ></small
+      >
     </footer>
   </main>
 </template>
@@ -386,6 +410,13 @@ footer {
   gap: 10px;
   padding-bottom: 16px;
 }
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 18px;
+}
 .hands {
   background: none;
 }
@@ -477,6 +508,15 @@ small {
 }
 small {
   font-size: 12px;
+}
+.reach {
+  display: inline;
+  background: none;
+  border: none;
+  color: var(--blue);
+}
+.reach:hover {
+  text-decoration: underline;
 }
 @media (max-width: 680px) {
   header {

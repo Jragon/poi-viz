@@ -2,8 +2,8 @@
 
 `/lab/poi-reach` is an experiment for finding out where a performer's hands can go, and how the body
 opens to let them. It poses hands and spins simple flowers. For saved patterns, the
-[Poi Performer lab](POI_PERFORMER_LAB.md) shares its avatar, scene, comfort scores and relaxed
-arm pose, and plans the chest and elbows across the whole loop.
+[Poi Performer lab](POI_PERFORMER_LAB.md) follows the same planes, comfort scores and relaxed
+arms, and plans the chest across the whole loop.
 
 ## Planes
 
@@ -48,6 +48,7 @@ The arm usually gives up half its twist. Near a half-turn it follows the elbow t
 sleeve flip. Mel playback keeps its own arm cues.
 The elbow's direction is kept clear of the arm's own line, because an elbow that points along the arm whips
 round as the arm passes. In a relaxed wheel spin it stays within about 11 cm behind the shoulder.
+An arm that crosses in front carries its elbow forward, off the ribs.
 
 A relaxed hand goes out to the circle size, or less where the arm runs out. The circle flattens there. The
 chest opens towards the full circle when it can.

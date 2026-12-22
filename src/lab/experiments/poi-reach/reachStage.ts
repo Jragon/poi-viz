@@ -220,7 +220,7 @@ export function createReachStage(
       height: smoothstep(hand.y, -0.3, 0.3),
       route: Math.tanh(4 * chest.z),
       stack: 0,
-      hold: relaxedHold(chest, straight)
+      hold: relaxedHold(chest, side, straight)
     };
   }
 

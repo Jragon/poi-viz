@@ -1,73 +1,60 @@
 # Poi Performer Lab
 
-`/lab/poi-performer` plays saved authored patterns, stall graphs and Mel beat graphs on the same
-VRM. The picker reads the pattern registry in this browser. The five stall examples and Mel presets
-live in the lab and never write to the registry. Pick **Angle** for depth, **Side** for a wheel
-flower, or **Overhead** to inspect a crossing. The timeline ticks mark compiled segment boundaries.
+`/lab/poi-performer` plays authored patterns, stall graphs and Mel beat graphs on the same avatar. It is
+in the main navigation as **Performer**. The picker lists every pattern saved in this browser. Five stall
+examples and the Mel presets, including Bennis, live in the lab and never write to the registry. Pick
+**Angle** for depth, **Side** for a wheel flower, or **Overhead** for a crossing.
 
 ## Authored patterns and stall graphs
 
-At quarter speed, compare these patterns in Front, Angle and Side views.
+These use the body rules worked out in [Poi Reach](POI_REACH_LAB.md): the same planes, poi sides, chest
+comfort and relaxed arms. The planner adds what a moving pattern needs.
 
-| Pattern | What to look for |
-| --- | --- |
-| Authored · itai 3d | Both hands go forward twice. The arm coming down crosses above the other and stays above until the grips separate. |
-| Three-plane stalls | A crossed pass followed by an open pass. At 0.50 and 1.25 seconds the hands reach in opposite directions. |
-| Three-plane stalls · open | Both hands travel on their own sides before opening front and back. |
-| Three-plane stalls · crossed | Both passes cross. The hand going back has to come around the ribs first. |
-| Wheel and wall | One hand opens back as the other reaches across in front. |
-| Wheel flower · split time | Chest turns towards the arm travelling back and passes through centre at vertical. |
+```text
+Authored document or stall graph
+  -> registry compiler and engine                   planeMotion.ts
+  -> pace, size and hand circles on the planes      planeMotion.ts
+  -> chest, reach and crossings for the whole loop  planReach.ts
+  -> torso, shoulder, two-bone arm and leg solve    performer.ts
+```
 
-**Show poi** hides the other prop while both arms continue moving. A missing track leaves its arm at rest.
+### Pace
 
-`planeMotion.ts` uses the registry compiler, prepares the result once and evaluates the engine
-at the requested time. Each plane fixes one coordinate in the original forward-facing frame.
-The camera and the chest never turn the planes.
+Saved patterns count time in their own units, often with three to five poi turns in each. Played one unit
+a second, hands moved four to five times faster than Mel's. At 1× the performer now slows a pattern
+until its faster poi averages one turn a second and its faster hand about one metre a second. Slower
+patterns keep their own pace. The timeline is in seconds, and its ticks mark segment boundaries.
 
-| Plane | Fixed coordinate | Poi A | Poi B | Unspecified |
-| --- | --- | --- | --- | --- |
-| Wall | In front of chest | In front of arm | Behind arm | Front |
-| Wheel | At that shoulder | Right of arm | Left of arm | Outside, left B and right A |
-| Horizontal (floor) | One height per horizontal passage | Above arm | Below arm | Above |
+### Planes
 
-Single-plane hands trace the source path about a fixed centre. When both hands share wall,
-the centres sit 0.14 units either side of the midline. On a shared horizontal plane the centres
-sit 0.15 units above and below [Reach](POI_REACH_LAB.md)'s chest height.
+Wall, wheel and horizontal belong to a performer facing forward. The camera and the chest never turn them.
 
-For mixed planes the centre can move **within** the current plane. This changes the shape of
-the transfer while keeping its timing. The grip at a shared cardinal is continuous.
+- The poi keeps a real 45 cm cord. The pattern's hand circle is capped at about 56 cm.
+- Full wheel and horizontal circles go round the shoulder. Smaller ones are held out in front, where the
+  elbow has room.
+- When both hands go back together the chest cannot open to both, so the pattern is played smaller and in
+  front.
+- Two hands on the wall sit slightly to either side of the middle, so they do not land on each other.
+- Between planes the hand eases across for up to half a second on either side of the join.
 
-- Wall depth falls away when reaching forward or back. A crossed hand travelling towards the
-  back sweeps out around the ribs. Paired three-plane patterns use extra shoulder travel when
-  one hand reaches forward and the other reaches back.
-- A horizontal run carries the height of its entry, high or low, all the way to its exit.
-  The neighbouring vertical segments ease into and out of that height. Planning wraps around
-  the loop so the seam can fall in the middle of a run.
+Most authored patterns stay on one plane, usually the wall, where both arms keep crossing in front. For those,
+**Wall / Wheel** plays the same pattern on the other plane. It changes only this view, not the saved
+pattern. Horizontal is not offered, because its hands keep having to pass the body.
 
-Only the tether gets the side offset. Its perpendicular component eases through zero at a side
-or plane change over at most 80 ms on either side. The projected direction retains the evaluated
-phase and the cord retains its evaluated length after scaling. No arm scooping or collision response.
+### Body
 
-`planReach.ts` compares planted chest angles across the loop using Reach's arm and wall comfort
-scores, reach distance and the cost of changing angle. A back reach invites a turn towards that
-side. Through a high/low crossing the lower shoulder comes forward. The planner chooses a seam
-pose, then repeats the search with the closing transition included. A second search chooses
-elbow directions near the relaxed hold, leaving room over the ribs and penalising elbows too
-far back. Only body cues are filtered. Stalls and reversals retain their evaluated timing.
+- The chest is planned round the whole loop from Reach's comfort scores and the cost of turning, so it opens
+  to the flower and closes smoothly. Past 30 degrees the feet and knees pivot with it.
+- A hand comes in along its own circle where a relaxed arm runs out.
+- An arm that crosses the chest reaches out in front of the ribs, not through them. If its circle would carry
+  on behind the back, the hand folds in and sweeps across the front instead.
+- Where two arms meet, the one from above stays above until they part.
+- Hands are blurred over about a tenth of a second and the chest over a fifth. Stalls soften slightly.
 
-If a reach exceeds the soft arm limit or drives the elbow too far back, the planner fits both
-hand displacements and both cords by one factor about the staged centres. It rechecks posture at the
-smaller size. **Fit** reports this scale. The fit uses a sampled shoulder model, with additional
-checks at segment boundaries and radius keys. The stage reports any remaining grip error.
+Drawn hands therefore leave the exact compiled path in places. Use the pattern's own editor for exact output.
 
-Tracks repeat independently. The player looks for a common period within 32 repeats of the
-longer track and 256 of either. A source that does not join shows a reset warning. A partially
-valid stall graph plays its valid hand with a diagnostic. Planning is limited to 12,000 body
-samples or 256 repeats per track and reports an error above those limits.
-
-The clearance checks cover the example crossings. Other combinations, especially coincident
-tracks, can still overlap. The planner does not detect contact between meshes or move an arm
-to avoid a passing poi.
+Tracks repeat at their own rates. The player looks for a common period within 32 repeats of the longer
+track. A pattern that does not close shows a warning. **Show poi** hides one prop while both arms keep moving.
 
 ## Mel beat graphs
 
@@ -95,6 +82,9 @@ A beat graph puts both hands on the same lanes and moves them straight through t
 changes where the hands are drawn, not their order or the poi's phase:
 
 - the hand path bends around the torso or head on the arm's authored side;
+- an arm that is right across while its poi swings in front pushes out in front of the chest;
+- a crossed hand that changes from front to back goes over the head, and one that passes its own shoulder
+  goes over that. Bennis does both. None of the cosmos do, so they are unchanged;
 - the torso turns up to about 35 degrees into a wrap, and stays square when both arms wrap alike;
 - when both arms wrap on the same side, the first hand there goes underneath;
 - hands, torso turn and arm cues are blurred over about a tenth of a second, centred, so nothing snaps
@@ -114,8 +104,8 @@ inspect exact engine output.
 
 ### Beat graph patterns and references
 
-The menu has a low reel, the low cosmo in all eight timings, open high and upper diagonal cosmos, and
-every saved beat graph. The offset is how many half-beats the right hand trails the left.
+The menu has a low reel, the low cosmo in all eight timings, open high and upper diagonal cosmos,
+Bennis, and every saved beat graph. The offset is how many half-beats the right hand trails the left.
 
 | Timing      | Left leads | Right leads |
 | ----------- | ---------- | ----------- |
@@ -140,12 +130,14 @@ stay local in `research/mel-turning/local/cosmo-reference/`.
 
 ## Known limits
 
+- In Bennis both arms stay crossed in front for about a second and a half. The graph holds them there. The
+  elbows also move faster over the head than in the cosmos.
 - Arms and poi clip behind the head in the closed, half-closed and linked timings of the high and
   diagonal cosmos. Those timings are not in the menu, but a saved graph can contain them.
 - Cords still cut through the torso or the other arm for part of each low cosmo. The poi balls stay
   out of the torso.
-- Crossed forearms can touch or overlap slightly, mostly while the arms are folding or unfolding.
+- Crossed forearms can touch or overlap in every kind of pattern.
 - Recordings only show the front, so the order behind the back is inferred from hand height.
-- Feet stay planted, and there is no cloth, finger contact or tether collision.
+- The feet turn but never step, and there is no cloth, finger contact or tether collision.
 
 The avatar, its licence and the conversion command are described in `public/models/vrm/README.md`.

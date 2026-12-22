@@ -848,3 +848,30 @@ Check itai 3d and five compiled stall examples against the skinned avatar at 120
 Measure grip and forearm separation, elbow travel, reach and backward extension. Check
 both directions of opening and all three plane joins. The saved sources, engine, camera
 frame and Mel choreography are unchanged.
+
+## 2026-12-22: Play Saved Patterns At Mel's Pace With The Reach Lab's Arms
+
+This replaces the two entries above. That version played saved patterns one unit a second, so poi turned
+three to five times a second and hands moved four to five times faster than Mel's. It kept stalls exact, which
+gave the hands up to 80 times Mel's acceleration. It solved elbows with its own rules instead of the
+relaxed hold, and shrank whole patterns to make them fit. The arms ended up in strange places.
+
+- Options were to tune that solver, to pose each frame with the reach lab, or to plan the loop on top of
+  the reach lab's rules. Tuning kept two sets of arm rules. Posing single frames lets the chest change its mind.
+  Planning keeps one set of rules and stays smooth, but the hands leave the compiled path in places.
+- Plan the loop. Keep the reach lab's circles, real tether, comfort scores and relaxed hold.
+- Set the pace from the pattern: at most one poi turn a second and about one metre a second for the hands.
+  A fixed slowdown would leave some patterns crawling, and showing units left the player guessing.
+- Soften stalls slightly. An exact stop reads as a jolt on a body.
+- Bring a hand in where the arm runs out, instead of shrinking the pattern. A crossed arm goes in front of the
+  ribs. One that would carry on behind the back folds in and sweeps across the front.
+- Hold small wheel circles in front of the shoulder. Play smaller when both hands go back together.
+- Offer Wall and Wheel for patterns that stay on one plane, as a view that does not change the saved
+  pattern. Changing the seeded patterns would rewrite what people saved. Horizontal was tried and dropped: arms
+  went through the body and the chest swung at over 300 degrees a second.
+- Add Bennis as a preset. Its crossed hands went through the head and shoulder, so they now go over both.
+  Mel's eleven existing presets still match their frozen poses exactly.
+
+No engine, saved format or registry change. Validation bounds hand speed and acceleration, chest speed, elbow
+steps and body clearance on the real avatar, for every stall example and authored pattern, and for the
+wall patterns moved to the wheel. Crossed forearms may still overlap.

@@ -55,7 +55,7 @@ const WALL_PLANE = 0.4;
 /** Each hand's wheel plane, out from the centre. Just outside the shoulder joint. */
 const WHEEL_PLANE = 0.45;
 /** Hand to the middle of the poi, about 45 cm. */
-const TETHER = 0.8;
+export const TETHER = 0.8;
 /** How far the poi swings to its side of the hand's plane, so that it passes the arm. */
 export const POI_OFFSET = 0.2;
 /** Roughly nipple height, just under the shoulders. */
@@ -104,18 +104,20 @@ export function tether(
   angle: number,
   side: number,
   hand: Vec3,
-  shoulder: Vec3
+  shoulder: Vec3,
+  length = TETHER
 ): Vec3 {
   const normal = NORMAL[plane];
   const out = embedPlanePoint(plane, { x: Math.cos(angle * rad), y: Math.sin(angle * rad) });
   const arm = { x: shoulder.x - hand.x, y: shoulder.y - hand.y, z: shoulder.z - hand.z };
-  const length = Math.hypot(arm.x, arm.y, arm.z);
-  const folded = Math.max(0, (out.x * arm.x + out.y * arm.y + out.z * arm.z) / length);
-  const slant = Math.max(0, (Math.sign(side) * arm[normal]) / length);
-  const offset = side * (POI_OFFSET + slant * TETHER * folded ** 2);
-  const r = Math.sqrt(TETHER ** 2 - offset ** 2);
+  const reach = Math.hypot(arm.x, arm.y, arm.z);
+  const folded = Math.max(0, (out.x * arm.x + out.y * arm.y + out.z * arm.z) / reach);
+  const slant = Math.max(0, (Math.sign(side) * arm[normal]) / reach);
+  const offset = side * (Math.min(POI_OFFSET, length / 4) + slant * length * folded ** 2);
+  const lean = Math.max(-0.98 * length, Math.min(0.98 * length, offset));
+  const r = Math.sqrt(length ** 2 - lean ** 2);
   const { x, y, z } = { x: out.x * r, y: out.y * r, z: out.z * r };
-  return { x, y, z, [normal]: offset };
+  return { x, y, z, [normal]: lean };
 }
 
 /** A point as the turned chest sees it. Positive turn faces the performer's right. */
@@ -130,10 +132,22 @@ const SOFT = 0.97;
 
 /** How far out from the centre of its circle a hand gets, in arm lengths, keeping its plane and angle. */
 function radiusAt(spot: Spot, side: Side, turn: number, { size, straight }: Body): number {
-  const arm = (straight ? STRAIGHT : SOFT) * ARM;
   const centre = handPoint(spot, side, 0);
   const edge = handPoint(spot, side, 1 / ARM);
   const way = { x: edge.x - centre.x, y: edge.y - centre.y, z: edge.z - centre.z };
+  const furthest = reachAlong(centre, way, side, turn, straight) / ARM;
+  return straight ? furthest : Math.min(size, furthest);
+}
+
+/** How far a hand gets from `centre` in the unit direction `way` before its arm runs out. */
+export function reachAlong(
+  centre: Vec3,
+  way: Vec3,
+  side: Side,
+  turn: number,
+  straight = false
+): number {
+  const arm = (straight ? STRAIGHT : SOFT) * ARM;
   const shoulder = shoulderAt(side, turn);
   const from = {
     x: centre.x - shoulder.x,
@@ -142,8 +156,7 @@ function radiusAt(spot: Spot, side: Side, turn: number, { size, straight }: Body
   };
   const along = from.x * way.x + from.y * way.y + from.z * way.z;
   const gap = from.x ** 2 + from.y ** 2 + from.z ** 2 - arm ** 2;
-  const furthest = (-along + Math.sqrt(Math.max(0, along ** 2 - gap))) / ARM;
-  return straight ? furthest : Math.min(size, furthest);
+  return Math.max(0, -along + Math.sqrt(Math.max(0, along ** 2 - gap)));
 }
 
 /**
@@ -207,7 +220,7 @@ export function armStrain(point: Vec3, side: Side, turn: number, mobility: numbe
  * The wall plane is in front of the body, so an arm that crosses over passes in front of the chest. An
  * arm out to its own side may open past the chest, since the body is not in the way.
  */
-export function wallStrain(
+function wallStrain(
   spot: Pick<Spot, "plane">,
   point: Vec3,
   side: Side,
@@ -224,7 +237,10 @@ export function wallStrain(
 }
 
 /** Planted feet leave the turn to the hips and spine. */
-function twistStrain(turn: number, { step, mobility }: Body): Strain {
+export function twistStrain(
+  turn: number,
+  { step, mobility }: Pick<Body, "step" | "mobility">
+): Strain {
   return {
     problem: "twist",
     amount: step ? -1 : past(Math.abs(turn), 65 * mobility, 100 * mobility)
@@ -291,6 +307,9 @@ export function openChest(hands: Hands, body: Body, near = 0): Verdict {
 /** Elbow directions for a low and a high hand: out to the arm's side, up and forward. */
 const ELBOW = { low: { x: -0.1, y: -1, z: -0.3 }, high: { x: 0.6, y: -0.2, z: 0.3 } };
 
+/** Added for an arm that crosses in front of the body. */
+const CROSSED = { x: 0.3, z: 0.9 };
+
 /**
  * How a relaxed arm is held. The shoulder stays down and a little forward, rising only for a hand well
  * overhead. `chest` is the hand as the turned chest sees it.
@@ -298,12 +317,18 @@ const ELBOW = { low: { x: -0.1, y: -1, z: -0.3 }, high: { x: 0.6, y: -0.2, z: 0.
  * The elbow hangs. Its direction must never line up with the arm, or it whips round as the arm passes.
  * These lean slightly in and back for a low hand, and out for a high one, clear of where arms go.
  */
-export function relaxedHold(chest: Vec3, straight: boolean): ArmHold {
+export function relaxedHold(chest: Vec3, side: Side, straight: boolean): ArmHold {
   const up = (chest.y - SHOULDER_HEIGHT) / ARM;
   const { low, high } = ELBOW;
   const t = smoothstep(up, -0.4, 1);
+  // An arm that crosses in front carries its elbow forward, off the ribs.
+  const across = smoothstep(-sideSign(side) * chest.x, -0.3, 0.3) * smoothstep(chest.z, 0, 0.35);
   return {
-    elbow: { x: lerp(low.x, high.x, t), y: lerp(low.y, high.y, t), z: lerp(low.z, high.z, t) },
+    elbow: {
+      x: lerp(low.x, high.x, t) + CROSSED.x * across,
+      y: lerp(low.y, high.y, t),
+      z: lerp(low.z, high.z, t) + CROSSED.z * across
+    },
     lift: -0.07 + 0.26 * smoothstep(up, 0.1, 1),
     slide: 0.05 + 0.14 * Math.tanh(1.5 * chest.z),
     straight

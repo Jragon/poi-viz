@@ -199,11 +199,11 @@ describe("straight arms", () => {
 
   it("hangs the elbow and keeps the shoulder down unless the hand is overhead", () => {
     for (const z of [-1, 0, 1]) {
-      const { elbow, lift } = relaxedHold({ x: 0.4, y: 0.15, z }, false);
+      const { elbow, lift } = relaxedHold({ x: 0.4, y: 0.15, z }, "right", false);
       expect(elbow.y).toBeLessThan(-0.8);
       expect(lift).toBeLessThan(0);
     }
-    expect(relaxedHold({ x: 0.4, y: 1.2, z: 0 }, false).lift).toBeGreaterThan(0.1);
+    expect(relaxedHold({ x: 0.4, y: 1.2, z: 0 }, "right", false).lift).toBeGreaterThan(0.1);
   });
 
   it.each([true, false])(
@@ -217,7 +217,7 @@ describe("straight arms", () => {
             const at = handAt(hand, "right", turn, { ...body, straight });
             const { x, y, z } = shoulderAt("right", turn);
             const arm = toChest({ x: at.x - x, y: at.y - y, z: at.z - z }, turn);
-            const { elbow } = relaxedHold(toChest(at, turn), straight);
+            const { elbow } = relaxedHold(toChest(at, turn), "right", straight);
             const dot = arm.x * elbow.x + arm.y * elbow.y + arm.z * elbow.z;
             const lengths = Math.hypot(arm.x, arm.y, arm.z) * Math.hypot(elbow.x, elbow.y, elbow.z);
             // At least 8 degrees apart. Any closer and the elbow whips round as the arm passes.

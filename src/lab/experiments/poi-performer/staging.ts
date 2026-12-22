@@ -23,6 +23,8 @@ export function smoothstep(value: number, from: number, to: number) {
 }
 
 const MAX_YAW = 0.62;
+/** The shoulder joint, and how close a hand comes to it on its way past. */
+const SHOULDER = { x: 0.37, y: 0.24, room: 0.36 };
 
 /** Everything about an arm's pose except where the poi is in its circle. */
 interface ArmCues {
@@ -65,11 +67,20 @@ export interface Staging {
   readonly beat: number;
   /** Torso turn. Positive brings the performer's left shoulder forward. */
   readonly yaw: number;
+  /** Turn of the toes and knees, for a chest that turns further than the hips can. */
+  readonly pivot?: number;
   readonly arms: Partial<Record<Side, StagedArm>>;
 }
 
 /** The hand's lateral position, from +0.5 on its own side to −0.5 across the body. */
 const lateral = (target: PoiTarget, side: Side) => sideSign(side) * target.hand.x;
+
+/**
+ * How far a crossed hand has its poi out in front. Mel's cosmos only cross with the poi behind, so this
+ * is zero for them.
+ */
+const inFrontOf = ({ hand, route }: PoiTarget, side: Side) =>
+  smoothstep(-sideSign(side) * hand.x, 0.4, 0.5) * smoothstep(hand.z, 0, 0.4) * Math.max(0, route);
 
 function torsoYaw(targets: PerformerTargets) {
   let turn = 0;
@@ -78,7 +89,9 @@ function torsoYaw(targets: PerformerTargets) {
     if (!target) continue;
     const across = smoothstep(-lateral(target, side), -0.5, 0.5);
     // Reels let the shoulders follow the poi plane. Wraps turn towards the wrapping arm.
-    turn += sideSign(side) * (0.4 * target.hand.z * (1 - across) - target.route * across);
+    // Two crossed arms would cancel out, so the one with its poi behind the body wins.
+    const wrap = target.route * across * (1 - 0.7 * inFrontOf(target, side));
+    turn += sideSign(side) * (0.4 * target.hand.z * (1 - across) - wrap);
   }
   return MAX_YAW * Math.tanh(0.9 * turn);
 }
@@ -97,7 +110,8 @@ export function overlap({ left, right }: PerformerTargets, route: 1 | -1) {
   return level(left, right) * wrapped(left, "left", route) * wrapped(right, "right", route);
 }
 
-function armCues({ hand, route, order }: PoiTarget, side: Side, yaw: number): ArmCues {
+function armCues(target: PoiTarget, side: Side, yaw: number): ArmCues {
+  const { hand, route, order } = target;
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
   const s = sideSign(side);
@@ -106,7 +120,7 @@ function armCues({ hand, route, order }: PoiTarget, side: Side, yaw: number): Ar
   const height = smoothstep(hand.y, -0.3, 0.3);
   const inFront = (1 + route) / 2;
   const stack = order * across;
-  const over = Math.max(0, stack);
+  const outer = Math.max(0, stack);
 
   // Wrap around the torso in its own turned frame, then hand over to the authored lane.
   const native = smoothstep(u, 0, 0.5);
@@ -116,16 +130,33 @@ function armCues({ hand, route, order }: PoiTarget, side: Side, yaw: number): Ar
   const end = lerp(lerp(0.12, 0.28, height), lerp(0.12, 0.16, height), inFront);
   const crossing = Math.max(0, Math.cos(Math.PI * u));
   const wrapX = s * u * reach;
-  const wrapZ = route * (lerp(end, clearance, crossing) + 0.06 * over);
+  // Crossed right over while the poi swings in front, the hand pushes out in front too. Folded against
+  // the chest it would look stuck, and the poi would have no room.
+  const wrapZ = lerp(
+    route * (lerp(end, clearance, crossing) + 0.06 * outer),
+    0.5,
+    inFrontOf(target, side)
+  );
 
   // In front the first hand tucks in under the other elbow. Behind the back it sits a little higher,
   // because the later arm comes in outside and below it.
   const lift = lerp(lerp(0.2, 0.36, inFront), lerp(-0.1, -0.22, inFront), height);
   const spread = lerp(lerp(-0.07, 0.07, height), 0.1, inFront);
+  const x = lerp(wrapX * cos + wrapZ * sin, hand.x, native);
+  const y = hand.y + across * lift + stack * spread;
+  const z = lerp(wrapZ * cos - wrapX * sin, hand.z, native);
+  // One that comes forward past its own shoulder goes over it. Through the joint, the elbow whips round.
+  const near = Math.hypot(s * x - SHOULDER.x, y - SHOULDER.y, z);
+
+  const dropping = 1 - smoothstep(hand.y, 0.5, 0.58);
+  const clear = 2 * Math.max(0, SHOULDER.room - near) * native * dropping;
+  // A hand that goes round behind the neck from the far side passes over the head, not through it.
+  const over = height * (1 - route ** 2) ** 0.35 * smoothstep(-u, 0, 0.3);
+  const halo = (value: number, top: number) => lerp(value, top, over);
   return {
-    x: lerp(wrapX * cos + wrapZ * sin, hand.x, native),
-    y: hand.y + across * lift + stack * spread,
-    z: lerp(wrapZ * cos - wrapX * sin, hand.z, native),
+    x: halo(x + s * clear, s * 0.05),
+    y: halo(y + clear, 1.15),
+    z: halo(z + 0.5 * clear, 0.1 + 0.4 * route),
     across,
     height,
     route,
@@ -138,10 +169,10 @@ const RATE = 120;
 const SMOOTHING = 0.09;
 
 /** A looping track, blurred over time and read back at any moment. */
-function smoothLoop(values: readonly number[], duration: number) {
+export function smoothLoop(values: readonly number[], duration: number, smoothing = SMOOTHING) {
   const count = values.length;
   const wrap = (i: number) => ((i % count) + count) % count;
-  const spread = (SMOOTHING * count) / duration;
+  const spread = (smoothing * count) / duration;
   const radius = Math.ceil(3 * spread);
   const weights = Array.from({ length: 2 * radius + 1 }, (_, i) =>
     Math.exp(-0.5 * ((i - radius) / spread) ** 2)

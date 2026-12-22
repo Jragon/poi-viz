@@ -77,6 +77,7 @@ const poles = {
 };
 
 const hanging = new V(0.7, -1, -0.5);
+const overhead = new V(1, 0.3, 0.3);
 
 /** `compact` is 1 when the grip is close to its own shoulder and the elbow simply hangs. */
 function elbowPole({ across, height, route, stack }: StagedArm, compact: number) {
@@ -84,7 +85,11 @@ function elbowPole({ across, height, route, stack }: StagedArm, compact: number)
   const wrapped = mix(at(poles.back), at(poles.front), (1 + route) / 2);
   // Folded in front, the later elbow rides a little higher so the first hand can tuck under it.
   wrapped.y += 0.125 * (1 + route) * stack;
-  return mix(mix(at(poles.native), hanging, compact), wrapped, across);
+  // A crossed arm changing from front to back lifts its elbow over the head along with the hand.
+  const over =
+    MathUtils.smoothstep(height * (1 - route ** 2), 0.02, 1) *
+    MathUtils.smoothstep(across, 0.5, 0.85);
+  return mix(mix(mix(at(poles.native), hanging, compact), wrapped, across), overhead, over);
 }
 
 export function createPerformer(vrm: VRM) {
@@ -126,17 +131,18 @@ export function createPerformer(vrm: VRM) {
     const arm = profile.arms[side];
     const leg = profile.legs[side];
 
-    return (staged: StagedArm | undefined, yaw: number) => {
+    return (staged: StagedArm | undefined, yaw: number, pivot: number) => {
+      const turned = (x: number, y: number, z: number) => new V(x, y, z).applyAxisAngle(up, -pivot);
       const support = hinge(
         position(thigh),
         planted,
         leg.upperLegLength * scale,
         leg.lowerLegLength * scale,
-        new V(0.32 * s + yaw * 0.32, 0, -1)
+        turned(0.32 * s + yaw * 0.32, 0, -1)
       );
-      aim(thigh, shin.position, support.proximal, new V(0.24 * s, 0, -1));
-      aim(shin, foot.position, support.distal, new V(0.24 * s, 0, -1));
-      aim(foot, down, down, new V(0.13 * s, 0, -1));
+      aim(thigh, shin.position, support.proximal, turned(0.24 * s, 0, -1));
+      aim(shin, foot.position, support.distal, turned(0.24 * s, 0, -1));
+      aim(foot, down, down, turned(0.13 * s, 0, -1));
 
       const hold = staged?.hold;
       const { across, height, route } = staged ?? { across: 0, height: 0, route: 1 };
@@ -184,20 +190,20 @@ export function createPerformer(vrm: VRM) {
   const left = prepareSide("left"),
     right = prepareSide("right");
 
-  return ({ yaw, arms, beat }: Staging) => {
+  return ({ yaw, arms, beat, pivot = 0 }: Staging) => {
     humanoid.resetNormalizedPose();
     pelvis.position.copy(hipsRest);
     pelvis.position.y -= 0.02 + 0.03 * yaw * yaw - 0.008 * beat;
     pelvis.position.x += 0.02 * yaw;
     // The hips lead a little. The spine carries the rest, and the head stays with the audience.
-    pelvis.rotation.y = -yaw * 0.3;
-    bone("spine").rotation.y = -yaw * 0.2;
+    pelvis.rotation.y = -yaw * 0.3 - pivot * 0.4;
+    bone("spine").rotation.y = -yaw * 0.2 + pivot * 0.4;
     bone("chest").rotation.y = -yaw * 0.25;
     bone("upperChest").rotation.y = -yaw * 0.25;
     bone("neck").rotation.y = yaw * 0.35;
     bone("head").rotation.y = yaw * 0.35;
     humanoid.normalizedHumanBonesRoot.updateMatrixWorld(true);
-    const grips = { left: left(arms.left, yaw), right: right(arms.right, yaw) };
+    const grips = { left: left(arms.left, yaw, pivot), right: right(arms.right, yaw, pivot) };
     vrm.update(0);
     return grips;
   };

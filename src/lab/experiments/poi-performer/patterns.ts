@@ -5,6 +5,7 @@ import {
   compilePoiBeatGraph,
   DEFAULT_POI_BEAT_COMPILER_OPTIONS
 } from "@/lab/experiments/mel-body-tracing/beat-graph/compileBeatGraph";
+import { decodeBeatGraphFromUrlParams } from "@/lab/experiments/mel-body-tracing/beat-graph/beatGraphUrlCodec";
 import type {
   PoiBeatGraph,
   PoiBeatHand
@@ -58,6 +59,17 @@ function cosmo(pair: CosmoPositionPair, offset: CosmoOffset = 4): PoiBeatGraph {
   return buildCosmoBeatGraph({ ...DEFAULT_COSMO_CONFIG, left: pair, right: pair, offset });
 }
 
+/** Rory's Bennis, `/lab/beat-graph?s=8&lt=cw-up-3d5d3b1d3d4d4d3d&rt=ccw-down-1d3b5d3d2d2d3d3d`. */
+const BENNIS = (() => {
+  const result = decodeBeatGraphFromUrlParams({
+    s: "8",
+    lt: "cw-up-3d5d3b1d3d4d4d3d",
+    rt: "ccw-down-1d3b5d3d2d2d3d3d"
+  });
+  if (!result.ok) throw new Error(result.reason);
+  return result.graph;
+})();
+
 export function beatPresets(): BeatPreset[] {
   return [
     {
@@ -79,7 +91,8 @@ export function beatPresets(): BeatPreset[] {
       id: "diagonal",
       name: "Upper diagonal cosmo, open",
       graph: cosmo({ a: "low-non-native", b: "high-back" })
-    }
+    },
+    { id: "bennis", name: "Bennis", graph: BENNIS }
   ];
 }
 
