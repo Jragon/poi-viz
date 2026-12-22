@@ -1,12 +1,10 @@
 import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import { Matrix4, MathUtils, Vector3 as V, type Object3D } from "three";
-import { buildVrmRigProfile, type TargetRigSide } from "../vrm-rig/vrmRigProfile";
-import type { PerformerTargets, PoiTarget } from "./patterns";
+import { buildVrmRigProfile } from "../vrm-rig/vrmRigProfile";
+import { sideSign, type Side, type StagedArm, type Staging } from "./staging";
 
-const sides = ["left", "right"] as const;
-const sign = (side: TargetRigSide) => (side === "right" ? 1 : -1);
 const position = (bone: Object3D) => bone.getWorldPosition(new V());
-const front = new V(0, 0, -1); // Aurora in the normalized T-pose
+const front = new V(0, 0, -1); // VRM 0.x normalized T-pose
 const down = new V(0, -1, 0);
 const up = new V(0, 1, 0);
 
@@ -47,34 +45,27 @@ function hinge(base: V, target: V, first: number, second: number, pole: V) {
   return { proximal, distal: ray.multiplyScalar(d).sub(proximal) };
 }
 
-function crossing(target: PoiTarget, side: TargetRigSide) {
-  return MathUtils.clamp(0.5 - sign(side) * target.hand.x, 0, 1);
-}
+const FLOOR_STANCE = 0.27;
+/** World height of the shoulder sockets. The graph's lanes are measured from the origin. */
+const SHOULDER_HEIGHT = 0.24;
+/** Arm reach in world units, which sets the avatar's scale. */
+const ARM_REACH = 0.99;
 
-export function conflictingTurns(targets: PerformerTargets) {
-  const { left, right } = targets;
-  return !!(
-    left &&
-    right &&
-    left.route * right.route > 0 &&
-    crossing(left, "left") > 0.7 &&
-    crossing(right, "right") > 0.7
-  );
-}
+const mix = (a: V, b: V, t: number) => a.clone().lerp(b, t);
 
-function torsoTurn(targets: PerformerTargets) {
-  let turn = 0,
-    count = 0;
-  for (const side of sides) {
-    const target = targets[side];
-    if (!target) continue;
-    const across = crossing(target, side);
-    // Let the shoulders alternate on a native reel. As the hands cross,
-    // turn into the wrap instead, with both arms voting on a single yaw.
-    turn += sign(side) * (0.52 * target.hand.z * (1 - across) - target.route * across);
-    count++;
-  }
-  return (1.18 * turn) / Math.max(1, count);
+/** Elbow directions in the turned torso frame: outward, up and forward. */
+const poles = {
+  native: { low: new V(1, 0.05, -0.55), high: new V(1, -0.25, 0.1) },
+  front: { low: new V(0.45, -0.55, 1), high: new V(0.5, -0.5, 1) },
+  back: { low: new V(0.85, -0.4, -1), high: new V(0.7, 1, 0.35) }
+};
+
+function elbowPole({ across, height, route, stack }: StagedArm) {
+  const at = ({ low, high }: { low: V; high: V }) => mix(low, high, height);
+  const wrapped = mix(at(poles.back), at(poles.front), (1 + route) / 2);
+  // Stacked forearms stay roughly parallel, so the elbows separate with the hands.
+  wrapped.y += (stack > 0 ? (0.35 * (1 + route)) / 2 : 0.8 - 0.4 * Math.min(0, route)) * stack;
+  return mix(at(poles.native), wrapped, across);
 }
 
 export function createPerformer(vrm: VRM) {
@@ -85,16 +76,17 @@ export function createPerformer(vrm: VRM) {
     return node;
   }
   const { scene, humanoid } = vrm;
-  const scale = 0.99 / profile.modelArmReach;
-  // +X is the performer's right in Mel's rear diagrams. Aurora faces -Z.
+  const scale = ARM_REACH / profile.modelArmReach;
+  // +X is the performer's right in Mel's rear diagrams. A VRM 0.x avatar faces -Z.
+  const socket = profile.arms.right.shoulderSocket;
   scene.scale.setScalar(scale);
-  scene.position.set(0, 0.24 - profile.arms.right.shoulderSocket.y * scale, -0.073);
+  scene.position.set(0, SHOULDER_HEIGHT - socket.y * scale, -socket.z * scale);
   scene.updateMatrixWorld(true);
   const pelvis = bone("hips");
   const hipsRest = pelvis.position.clone();
 
-  function prepareSide(side: TargetRigSide) {
-    const s = sign(side);
+  function prepareSide(side: Side) {
+    const s = sideSign(side);
     const shoulder = bone(`${side}Shoulder`);
     const upper = bone(`${side}UpperArm`);
     const lower = bone(`${side}LowerArm`);
@@ -103,7 +95,7 @@ export function createPerformer(vrm: VRM) {
     const shin = bone(`${side}LowerLeg`);
     const foot = bone(`${side}Foot`);
     const planted = position(foot);
-    planted.x = s * 0.29;
+    planted.x = s * FLOOR_STANCE;
     // Exit just inside the index knuckle, on the palm side of the fist.
     const exit = bone(`${side}IndexProximal`).position.clone();
     exit.y -= 0.024;
@@ -115,7 +107,7 @@ export function createPerformer(vrm: VRM) {
     const arm = profile.arms[side];
     const leg = profile.legs[side];
 
-    return (target: PoiTarget | undefined, yaw: number) => {
+    return (staged: StagedArm | undefined, yaw: number) => {
       const support = hinge(
         position(thigh),
         planted,
@@ -127,39 +119,26 @@ export function createPerformer(vrm: VRM) {
       aim(shin, foot.position, support.distal, new V(0.24 * s, 0, -1));
       aim(foot, down, down, new V(0.13 * s, 0, -1));
 
-      const route = target?.route ?? 1;
-      const across = target ? crossing(target, side) : 0;
-      const height = target ? MathUtils.smoothstep(target.hand.y, -0.28, 0.27) : 0;
-      const grip = target
-        ? new V(target.hand.x, target.hand.y, -target.hand.z)
-        : new V(0.46 * s, -0.93, -0.17).applyAxisAngle(up, -yaw * 0.65);
+      const { across, height, route } = staged ?? { across: 0, height: 0, route: 1 };
+      // The shoulder girdle leads the wrap: forward in front, back behind, up for a high hand.
       shoulder.rotation.set(
         0,
-        s * route * across * 0.55,
-        s * (height * 0.32 * across - 0.1 + 0.2 * (1 - across) * (1 - height))
+        s * route * across * (route > 0 ? 0.42 : 0.3),
+        s * (staged ? 0.3 * height + 0.06 * across : -0.04)
       );
-      const elevation = height * 2 - 1;
-      // Share axial rotation with the clavicle and forearm, keeping the
-      // elbow and grip fixed even when the upper arm turns behind the back.
-      const twist = target ? elevation * (0.51 - 0.31 * route) : 0;
-      shoulder.rotateOnAxis(upper.position.clone().normalize(), s * twist * 0.36);
       shoulder.updateWorldMatrix(true, true);
 
-      // Use the arm route through the native gate, even when the poi is
-      // currently spinning on the other plane. Raise the pole on high lanes.
-      const flank = 1 - across;
-      const pole = new V(
-        s * (flank - 0.62 * across),
-        (height * 2 - 1) * (0.12 + 0.38 * across),
-        -route * across * 1.53 +
-          flank ** 4 * (0.22 + 0.26 * (1 - height) + 2.15 * (target?.hand.z ?? 0))
-      );
-      if (!target) pole.set(0.2 * s, -0.6, 1);
-      const curl = target ? 1 : 0.25;
+      const curl = staged ? 1 : 0.25;
       for (const joint of fingers) joint.rotation.z = -s * 1.15 * curl;
       thumb.rotation.y = -s * 0.7 * curl;
-      hand.rotation.y = target ? 0.28 * (target.head.x - target.hand.x) : 0;
-      hand.rotation.z = target ? -s * (0.49 - 0.14 * (target.head.y - target.hand.y)) : 0;
+      hand.rotation.y = staged ? 0.2 * (staged.head.x - staged.hand.x) : 0;
+      hand.rotation.z = staged ? -s * (0.25 - 0.14 * (staged.head.y - staged.hand.y)) : 0;
+
+      const grip = staged
+        ? new V(staged.hand.x, staged.hand.y, -staged.hand.z)
+        : new V(0.5 * s, -0.86, -0.1).applyAxisAngle(up, -yaw * 0.8);
+      const { x, y, z } = staged ? elbowPole(staged) : new V(0.3, 0, -1);
+      const pole = new V(s * x, y, -z).applyAxisAngle(up, -yaw);
       const toExit = hand.position.clone().add(exit.clone().applyQuaternion(hand.quaternion));
       const { proximal, distal } = hinge(
         position(upper),
@@ -169,30 +148,29 @@ export function createPerformer(vrm: VRM) {
         pole
       );
       aim(upper, lower.position, proximal, distal);
-      upper.rotateOnAxis(lower.position.clone().normalize(), -s * twist * 0.78);
-      upper.updateWorldMatrix(false, true);
       aim(lower, toExit, distal, proximal.clone().negate());
       return hand.localToWorld(exit.clone());
     };
   }
   const left = prepareSide("left"),
     right = prepareSide("right");
-  return (targets: PerformerTargets) => {
+
+  return ({ yaw, arms }: Staging) => {
     humanoid.resetNormalizedPose();
-    const yaw = torsoTurn(targets);
     pelvis.position.copy(hipsRest);
-    const lead = targets.right ?? targets.left;
+    const lead = arms.right ?? arms.left;
     const beat = lead ? lead.head.y - lead.hand.y : 0;
-    pelvis.position.y -= 0.043 + 0.055 * yaw * yaw - 0.012 * beat;
-    pelvis.position.x += 0.022 * yaw;
-    pelvis.rotation.y = -yaw * 0.34;
-    bone("spine").rotation.y = -yaw * 0.23;
-    bone("chest").rotation.y = -yaw * 0.23;
-    bone("upperChest").rotation.y = -yaw * 0.2;
-    bone("neck").rotation.y = yaw * 0.36;
-    bone("head").rotation.y = yaw * 0.24;
+    pelvis.position.y -= 0.02 + 0.03 * yaw * yaw - 0.008 * beat;
+    pelvis.position.x += 0.02 * yaw;
+    // The hips lead a little. The spine carries the rest, and the head stays with the audience.
+    pelvis.rotation.y = -yaw * 0.3;
+    bone("spine").rotation.y = -yaw * 0.2;
+    bone("chest").rotation.y = -yaw * 0.25;
+    bone("upperChest").rotation.y = -yaw * 0.25;
+    bone("neck").rotation.y = yaw * 0.35;
+    bone("head").rotation.y = yaw * 0.35;
     humanoid.normalizedHumanBonesRoot.updateMatrixWorld(true);
-    const grips = { left: left(targets.left, yaw), right: right(targets.right, yaw) };
+    const grips = { left: left(arms.left, yaw), right: right(arms.right, yaw) };
     vrm.update(0);
     return grips;
   };

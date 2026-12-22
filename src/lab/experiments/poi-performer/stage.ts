@@ -1,10 +1,9 @@
-import { finishAurora } from "./finish";
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { buildVrmRigModelUrl } from "../vrm-rig/vrmModel";
-import { createPerformer, conflictingTurns } from "./performer";
+import { createPerformer } from "./performer";
+import { sides, stage } from "./staging";
 import type { PerformerTargets } from "./patterns";
 
 export const views = ["Front", "Rear", "Overhead"] as const;
@@ -69,7 +68,6 @@ export function createStage(canvas: HTMLCanvasElement, onOrbit: () => void) {
     })
   );
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.set(0, -2.465, -0.07);
   scene.add(shadow);
   let performer: ReturnType<typeof createPerformer> | undefined;
   let disposed = false;
@@ -105,7 +103,9 @@ export function createStage(canvas: HTMLCanvasElement, onOrbit: () => void) {
     setView,
     async load() {
       const loader = new GLTFLoader().register((parser) => new VRMLoaderPlugin(parser));
-      const asset = await loader.loadAsync(buildVrmRigModelUrl(import.meta.env.BASE_URL));
+      const asset = await loader.loadAsync(
+        `${import.meta.env.BASE_URL}models/vrm/NeutralPerformer.vrm`
+      );
       const vrm = asset.userData.vrm as VRM | undefined;
       if (disposed || !vrm) {
         VRMUtils.deepDispose(asset.scene);
@@ -113,29 +113,28 @@ export function createStage(canvas: HTMLCanvasElement, onOrbit: () => void) {
         return;
       }
       vrm.scene.updateMatrixWorld(true);
-      finishAurora(vrm.scene);
       scene.add(vrm.scene);
       vrm.scene.traverse((node) => {
         node.frustumCulled = false;
       });
       performer = createPerformer(vrm);
+      // Rest the shadow under the soles once the avatar has its working scale.
+      shadow.position.y = new T.Box3().setFromObject(vrm.scene, true).min.y - 0.002;
     },
     draw(targets: PerformerTargets) {
       if (!performer) return "";
       let error = 0;
-      const grips = performer(targets);
-      for (const side of ["left", "right"] as const) {
-        const target = targets[side];
-        poi[side].group.visible = !!target;
-        if (target) {
-          const { hand, head } = target;
-          error = Math.max(error, grips[side].distanceTo(new T.Vector3(hand.x, hand.y, -hand.z)));
-          poi[side].position(grips[side], new T.Vector3(head.x, head.y, -head.z));
-        }
+      const staging = stage(targets);
+      const grips = performer(staging);
+      for (const side of sides) {
+        const arm = staging.arms[side];
+        poi[side].group.visible = !!arm;
+        if (!arm) continue;
+        const { hand, head } = arm;
+        error = Math.max(error, grips[side].distanceTo(new T.Vector3(hand.x, hand.y, -hand.z)));
+        poi[side].position(grips[side], new T.Vector3(head.x, head.y, -head.z));
       }
       render();
-      if (conflictingTurns(targets))
-        return "Opposing body turns · Isolate a hand to check this wrap";
       return error > 0.001 ? "Grip outside reach · " + error.toFixed(3) + " units short" : "";
     },
     dispose() {

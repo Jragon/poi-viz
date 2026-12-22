@@ -1,41 +1,39 @@
 import { readFileSync } from "node:fs";
 import { VRMLoaderPlugin, type VRM, type VRMHumanBoneName } from "@pixiv/three-vrm";
-import { Vector3 } from "three";
+import { Line3, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { compileMotion, patterns } from "@/lab/experiments/poi-performer/patterns";
+import {
+  compileMotion,
+  patterns,
+  type PerformerTargets
+} from "@/lab/experiments/poi-performer/patterns";
 import { createPerformer } from "@/lab/experiments/poi-performer/performer";
+import { stage } from "@/lab/experiments/poi-performer/staging";
 
-// Exercise the actual skinned rig without DOM image decoding. Only the
-// in-memory copy loses its textures. The GLB binary chunk stays untouched.
+// Exercise the actual skinned rig. The converted avatar has no textures to decode.
 async function loadRig(): Promise<VRM> {
-  const bytes = readFileSync(new URL("../../../../public/models/vrm/Aurora.vrm", import.meta.url));
-  const end = 20 + bytes.readUInt32LE(12);
-  const gltf = JSON.parse(bytes.toString("utf8", 20, end));
-  gltf.materials = gltf.materials.map(() => ({}));
-  delete gltf.extensions.VRM.materialProperties;
-  delete gltf.extensions.VRM.meta.texture;
-  delete gltf.images;
-  delete gltf.textures;
-  bytes.fill(32, 20, end);
-  bytes.write(JSON.stringify(gltf), 20);
+  const bytes = readFileSync(
+    new URL("../../../../public/models/vrm/NeutralPerformer.vrm", import.meta.url)
+  );
   const loader = new GLTFLoader().register((parser) => new VRMLoaderPlugin(parser));
   const asset = await loader.parseAsync(Uint8Array.from(bytes).buffer, "");
   return asset.userData.vrm;
 }
 
-describe("Aurora performer", () => {
+describe("neutral performer", () => {
   let vrm: VRM;
-  let pose: ReturnType<typeof createPerformer>;
+  let perform: ReturnType<typeof createPerformer>;
+  const pose = (targets: PerformerTargets) => perform(stage(targets));
   beforeAll(async () => {
     vrm = await loadRig();
-    pose = createPerformer(vrm);
+    perform = createPerformer(vrm);
   });
   function point(name: VRMHumanBoneName) {
     return vrm.humanoid.getRawBoneNode(name)!.getWorldPosition(new Vector3());
   }
-  const low = compileMotion(patterns([]).find((p) => p.id === "low")!.graph);
+  const low = compileMotion(patterns([]).find((p) => p.id === "low-open")!.graph);
 
   it("keeps the elbow behind the waist at the back hold and opens through the native gate", () => {
     for (const [time, side] of [
@@ -73,7 +71,7 @@ describe("Aurora performer", () => {
         for (let i = 1; i <= 120 * motion.duration; i++) {
           const targets = motion.sample(i / 120);
           const grip = pose(targets)[side];
-          const { x, y, z } = targets[side]!.hand;
+          const { x, y, z } = stage(targets).arms[side]!.hand;
           const elbow = point(`${side}LowerArm`),
             wrist = point(`${side}Hand`);
           maxError = Math.max(
@@ -88,10 +86,50 @@ describe("Aurora performer", () => {
           last = elbow;
         }
         expect(maxError).toBeLessThan(1e-5);
-        expect(maxStep).toBeLessThan(0.075);
+        expect(maxStep).toBeLessThan(0.06);
         expect(last.distanceTo(start)).toBeLessThan(1e-7);
         expect(pose(motion.sample(motion.duration))[side]).toEqual(rest[side]);
       }
+    }
+  );
+  it.each(patterns([]))(
+    "$id keeps the arms outside the torso, head and each other",
+    ({ graph }) => {
+      // Bone centre lines against a slim body, in world units (one unit is about 56 cm).
+      const motion = compileMotion(graph);
+      let torso = Infinity,
+        head = Infinity,
+        forearms = Infinity;
+      for (let i = 0; i < 60 * motion.duration; i++) {
+        const staging = stage(motion.sample(i / 60));
+        const grips = perform(staging);
+        const cos = Math.cos(staging.yaw),
+          sin = Math.sin(staging.yaw);
+        const lines = (["left", "right"] as const).map((side) => {
+          const elbow = point(`${side}LowerArm`);
+          const forearm = new Line3(elbow, grips[side]);
+          const upperHalf = new Line3(elbow, point(`${side}UpperArm`).lerp(elbow, 0.5));
+          for (const line of [forearm, upperHalf]) {
+            for (let q = 0; q <= 1; q += 0.1) {
+              const { x, y, z } = line.at(q, new Vector3());
+              const across = x * cos + z * sin;
+              const depth = x * sin - z * cos;
+              if (y < 0.05 && y > -0.75)
+                torso = Math.min(torso, Math.hypot(across / 0.31, depth / 0.2));
+              if (y > 0.38) head = Math.min(head, Math.hypot(x / 0.15, (z + 0.03) / 0.18));
+            }
+          }
+          return forearm;
+        });
+        for (let q = 0; q <= 1; q += 0.05) {
+          const p = lines[0].at(q, new Vector3());
+          const nearest = lines[1].closestPointToPoint(p, true, new Vector3());
+          forearms = Math.min(forearms, p.distanceTo(nearest));
+        }
+      }
+      expect(torso).toBeGreaterThan(0.98);
+      expect(head).toBeGreaterThan(1.1);
+      expect(forearms).toBeGreaterThan(0.09);
     }
   );
   it("reconstructs the same raw skeleton after seeking across a transfer", () => {

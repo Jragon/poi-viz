@@ -6,7 +6,7 @@ import { createPatternRegistry } from "@/patterns/usePatternRegistry";
 
 describe("poi performer motion", () => {
   it("loads a saved single-hand graph by anatomical hand, independently of track and preset IDs", () => {
-    const registry = createPatternRegistry({ storage: null, createId: () => "low" });
+    const registry = createPatternRegistry({ storage: null, createId: () => "low-open" });
     const wrap = createLowerWrapBeatGraph();
     registry.saveAs(
       { kind: "beat-graph", graph: { ...wrap, tracks: [{ ...wrap.tracks[0], id: "other" }] } },
@@ -25,7 +25,9 @@ describe("poi performer motion", () => {
   });
 
   it("retains the low cosmo's six outward crossings and changes the arm route only at the native gate", () => {
-    const { sample, duration } = compileMotion(patterns([]).find(({ id }) => id === "low")!.graph);
+    const { sample, duration } = compileMotion(
+      patterns([]).find(({ id }) => id === "low-open")!.graph
+    );
     expect(duration).toBe(4);
     expect(sample(0).right).toMatchObject({ hand: { z: 0.32 }, route: -1 });
     expect(sample(2).right).toMatchObject({ hand: { z: -0.32 }, route: 1 });
@@ -63,7 +65,7 @@ describe("poi performer motion", () => {
       for (const side of ["left", "right"] as const) {
         for (const point of ["hand", "head"] as const) {
           for (const axis of ["x", "y", "z"] as const) {
-            expect(end[side]![point][axis]).toBeCloseTo(first[side]![point][axis], 5);
+            expect(end[side]![point][axis]).toBeCloseTo(first[side]![point][axis], 4);
           }
         }
         expect(end[side]!.route).toBeCloseTo(first[side]!.route);

@@ -13,7 +13,10 @@ import {
   buildCosmoBeatGraph,
   DEFAULT_COSMO_CONFIG
 } from "@/lab/experiments/mel-body-tracing/explorers/cosmoRules";
-import type { CosmoPositionPair } from "@/lab/experiments/mel-body-tracing/explorers/cosmoTypes";
+import type {
+  CosmoOffset,
+  CosmoPositionPair
+} from "@/lab/experiments/mel-body-tracing/explorers/cosmoTypes";
 import {
   buildReelBeatGraph,
   DEFAULT_REEL_CONFIG
@@ -28,8 +31,19 @@ export interface PerformerPattern {
   saved: boolean;
 }
 
-function openedCosmo(pair: CosmoPositionPair): PoiBeatGraph {
-  return buildCosmoBeatGraph({ ...DEFAULT_COSMO_CONFIG, left: pair, right: pair, offset: 4 });
+/** Mel's five distinct cosmo timings, as half-beats between the hands (of eight). */
+const COSMO_TIMINGS = [
+  ["open", 4],
+  ["half-open", 3],
+  ["linked", 2],
+  ["half-closed", 1],
+  ["closed", 0]
+] as const satisfies readonly (readonly [string, CosmoOffset])[];
+
+const LOW: CosmoPositionPair = { a: "low-non-native", b: "low-back" };
+
+function cosmo(pair: CosmoPositionPair, offset: CosmoOffset = 4): PoiBeatGraph {
+  return buildCosmoBeatGraph({ ...DEFAULT_COSMO_CONFIG, left: pair, right: pair, offset });
 }
 
 export function patterns(entries: readonly PatternEntry[]): PerformerPattern[] {
@@ -40,22 +54,22 @@ export function patterns(entries: readonly PatternEntry[]): PerformerPattern[] {
       graph: buildReelBeatGraph({ ...DEFAULT_REEL_CONFIG, offset: 2 }),
       saved: false
     },
-    {
-      id: "low",
-      name: "Low common cosmo",
-      graph: openedCosmo({ a: "low-non-native", b: "low-back" }),
+    ...COSMO_TIMINGS.map(([timing, offset]) => ({
+      id: `low-${timing}`,
+      name: `Low cosmo, ${timing}`,
+      graph: cosmo(LOW, offset),
       saved: false
-    },
+    })),
     {
       id: "high",
-      name: "High common cosmo",
-      graph: openedCosmo({ a: "high-non-native", b: "high-back" }),
+      name: "High cosmo, open",
+      graph: cosmo({ a: "high-non-native", b: "high-back" }),
       saved: false
     },
     {
       id: "diagonal",
-      name: "Upper diagonal cosmo",
-      graph: openedCosmo({ a: "low-non-native", b: "high-back" }),
+      name: "Upper diagonal cosmo, open",
+      graph: cosmo({ a: "low-non-native", b: "high-back" }),
       saved: false
     },
     ...entries.flatMap(({ id, name, source }) =>
@@ -81,7 +95,7 @@ export function compileMotion(graph: PoiBeatGraph) {
   if (new Set(hands.values()).size !== graph.tracks.length) {
     throw new Error("The performer needs one track per active hand.");
   }
-  // Calibrate the graph's low/high lanes to Aurora’s waist and head.
+  // Calibrate the graph's low/high lanes to the avatar’s waist and head.
   // The graph owns the timing, direction, hand path and tether radius.
   const { sequence, diagnostics, crosspointDiagnostics } = compilePoiBeatGraph(graph, {
     ...DEFAULT_POI_BEAT_COMPILER_OPTIONS,
